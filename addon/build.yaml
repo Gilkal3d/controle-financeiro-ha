@@ -1,0 +1,11 @@
+build:
+  aarch64:
+    build_from: node:24-alpine
+  amd64:
+    build_from: node:24-alpine
+  armhf:
+    build_from: node:24-alpine
+  armv7:
+    build_from: node:24-alpine
+  i386:
+    build_from: node:24-alpine

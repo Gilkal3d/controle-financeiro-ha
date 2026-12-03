@@ -1,0 +1,167 @@
+# Controle Financeiro (Fluxo)
+
+Add-on para **Home Assistant** com controle financeiro completo: múltiplos usuários, despesas pessoais e compartilhadas, cartões e faturas, despesas fixas, orçamentos, relatórios e painel com gráficos.
+
+Um sistema moderno (React + Node.js + SQLite) pensado para rodar inteiramente na sua casa, com dados persistentes em `/data`.
+
+---
+
+## ✨ Recursos
+
+- **Multiusuário**: cada pessoa cria a sua conta e cada uma tem suas próprias despesas e ganhos.
+- **Espaços financeiros (households)**: um membro cria o espaço e convida os outros por **código de convite**; todos convivem no mesmo espaço com papéis (administrador / membro).
+- **Despesas compartilhadas**: marque um lançamento como pessoal ou divida entre os membros (com percentuais ou valores personalizados) e acompanhe quem deve quem na página **Acertos**.
+- **Cartões e faturas**: compras ficam pendentes até a fatura ser paga; pagar a fatura gera a transferência conta → cartão e marca as compras como pagas. Limite, fatura atual, fatura futura e limite disponível por cartão.
+- **Parcelamento**: informe o valor da parcela (convenção da planilha) e o nº de parcelas — o sistema lança as parcelas mensais automaticamente.
+- **Despesas fixas (recorrências)**: cadastre uma vez e o processamento mensal idempotente cria os lançamentos.
+- **Ganhos e transferências** entre contas, **orçamentos** por categoria com barra de progresso.
+- **Relatórios**: evolução de 12 meses, despesas por categoria, receitas × despesas, saldo, economia — com alternância entre *Minha parte* e *Espaço inteiro*.
+- **Contas e carteiras**: saldo atual calculado, contas bancárias e cartões.
+- **Tema claro/escuro**, layout responsivo (sidebar no desktop, barra inferior no celular) e exportação **CSV**.
+- **API pública para o Home Assistant**: tokens para sensores REST (saldo do mês, faturas pendentes etc.).
+- **Saúde do add-on**: `GET /api/health` usado pelo watchdog.
+
+---
+
+## 📦 Instalação
+
+[![Open your Home Assistant instance and show the add app repository dialog with a specific repository URL pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FGilkal3d%2Fcontrole-financeiro-ha)
+
+1. No Home Assistant: **Configuração → Add-ons → Repositórios** (ícone ⋮ no canto superior).
+2. Adicione `https://github.com/Gilkal3d/controle-financeiro-ha` e clique em **Adicionar**.
+3. Na lista de add-ons, abra **Controle Financeiro** e clique em **Instalar**.
+4. Ative **Iniciar** (o acesso pelo painel do HA é automático via *ingress* — nenhuma porta precisa ser aberta).
+5. Abra **ABRIR WEB UI**.
+
+> O add-on não tem dependências nativas (usa o SQLite embutido do Node 24) e é construído para `aarch64`, `amd64`, `armhf`, `armv7` e `i386`.
+
+---
+
+## 👥 Primeiro acesso e múltiplos usuários
+
+1. Na tela inicial escolha **Criar conta** — a primeira pessoa cria o **espaço financeiro** da casa.
+2. Em **Configurações → Espaço financeiro** copie o **código de convite**.
+3. A segunda pessoa (cônjuge, família) acessa **Criar conta** e informa o código — ou entra depois pela opção de juntar-se com convite.
+4. Cada usuário vê apenas as **suas** despesas por padrão; despesas marcadas como **compartilhadas** aparecem para todos e entram nos acertos.
+
+### Dados de demonstração
+
+Na tela de login, se o botão **Explorar com dados de demonstração** estiver visível, ele cria uma conta de teste com dados de exemplo. Esse botão só aparece quando a opção **Permitir dados de demonstração** está ativa (aba *Configurações* do add-on).
+
+---
+
+## ⚙️ Opções do add-on
+
+| Opção | Padrão | Descrição |
+| --- | --- | --- |
+| `allow_demo` | `false` | Libera a rota e o botão de dados de demonstração. Desative em uso real. |
+
+### Porta (opcional)
+
+A porta `3000/tcp` fica **fechada por padrão**. Ative-a em **Rede** do add-on somente se quiser acessar o sistema fora do ingress (ex.: sensores REST ou outro dispositivo da rede). O acesso pelo botão *Abrir Web UI* funciona sem isso.
+
+---
+
+## 🤖 Integração com Home Assistant (sensores REST)
+
+1. Entre no sistema e abra **Configurações → Tokens do Home Assistant**.
+2. Clique em **Criar token**, copie-o (ele só aparece uma vez).
+3. Use-o nos sensores REST do seu `configuration.yaml`:
+
+```yaml
+rest:
+  - resource: http://homeassistant.local:3000/api/public/ha/summary
+    headers:
+      Authorization: Bearer SEU_TOKEN_AQUI
+    scan_interval: 300
+    sensor:
+      - name: "Finanças - Saldo do mês"
+        value_template: "{{ value_json.balance }}"
+        unit_of_measurement: "BRL"
+        icon: mdi:cash
+      - name: "Finanças - Faturas em aberto"
+        value_template: "{{ value_json.openInvoices }}"
+        unit_of_measurement: "BRL"
+        icon: mdi:credit-card-outline
+      - name: "Finanças - Despesas do mês"
+        value_template: "{{ value_json.expenses }}"
+        unit_of_measurement: "BRL"
+        icon: mdi:arrow-down-bold
+```
+
+> Substitua `homeassistant.local:3000` pelo endereço e porta expostos na configuração **Rede** do add-on. O token também pode ser passado como `?token=...` na URL.
+
+### Endpoints públicos
+
+| Método | Rota | Descrição |
+| --- | --- | --- |
+| `GET` | `/api/public/ha/summary?month=YYYY-MM&scope=me\|space` | Resumo financeiro (autenticado por token) |
+| `GET` | `/api/public/ha/health` | Saúde do serviço público |
+| `GET` | `/api/health` | Saúde do add-on (watchdog) |
+
+O resumo inclui, entre outros: `income`, `expenses`, `balance`, `openInvoices`, `cardDebt`, `pendingBillsAmount`, `iOwe`, `owedToMe`, `cards[]`, `categories[]`, `budgets[]` e `upcoming[]`.
+
+---
+
+## 💾 Dados e backups
+
+- Banco SQLite: **`/data/controle-financeiro.db`** (persistente entre reinícios e atualizações).
+- Os **backups do Home Assistant** incluem `/data` automaticamente — seus lançamentos estão cobertos.
+- Para migrar/restaurar, basta colocar o arquivo `.db` de volta em `/data` e reiniciar o add-on.
+
+---
+
+## 🛠️ Desenvolvimento local
+
+Estrutura do repositório:
+
+```
+controle_financeiro/            # raiz do repositório Git
+├── repository.json             # metadados do repositório de add-ons (na raiz, exigido pelo HA)
+├── README.md                   # esta documentação
+├── .gitignore
+├── scripts/
+│   ├── make-icons.js           # gera icon.png / logo.png
+│   └── smoke-test.js           # teste de ponta a ponta da API
+└── addon/                      # pasta do add-on (contexto de build do Docker)
+    ├── config.yaml             # manifesto do add-on
+    ├── Dockerfile              # build multi-etapa (Vite + Node)
+    ├── build.yaml              # imagens base por arquitetura
+    ├── DOCS.md                 # documentação exibida na loja do HA
+    ├── icon.png / logo.png     # ícones da loja
+    ├── server/                 # backend Express + node:sqlite
+    │   ├── entrypoint.sh       # entrypoint do contêiner
+    │   └── src/                # rotas, auth, seed, relatórios
+    └── web/                    # frontend React + Vite + Recharts
+        └── src/                # páginas, componentes, styles
+```
+
+```powershell
+# Backend (porta 3100)
+cd addon/server
+npm install
+$env:DATA_DIR="$env:TEMP\cf-local"; $env:ALLOW_DEMO='1'
+npm start
+
+# Frontend em modo de desenvolvimento (porta 5173, com proxy para :3100)
+cd addon/web
+npm install
+npm run dev
+
+# Build de produção → gera addon/server/public
+cd addon/web
+npm run build
+
+# Ícones da loja e teste de ponta a ponta (raiz do projeto)
+node scripts/make-icons.js
+node scripts/smoke-test.js      # requer o backend rodando com ALLOW_DEMO=1
+```
+
+- Requisitos: **Node.js ≥ 22.5** (testado com Node 24). Sem dependências nativas.
+- Para publicar: faça push desta pasta no GitHub e adicione a URL do repositório no Home Assistant (**Configuração → Add-ons → Repositórios**).
+
+---
+
+## 📄 Atualizações
+
+Para publicar alterações, basta commitar e enviar (`git push`) para `https://github.com/Gilkal3d/controle-financeiro-ha` — o Home Assistant baixa as atualizações pela página do add-on.

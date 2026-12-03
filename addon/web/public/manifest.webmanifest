@@ -1,0 +1,17 @@
+{
+  "name": "Fluxo · Controle Financeiro",
+  "short_name": "Fluxo",
+  "description": "Controle financeiro completo, compartilhado e integrado ao Home Assistant.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f4f6f2",
+  "theme_color": "#0e1a14",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

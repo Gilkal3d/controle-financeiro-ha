@@ -1,0 +1,17 @@
+{
+  "name": "controle-financeiro-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Backend do add-on Controle Financeiro para Home Assistant",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}

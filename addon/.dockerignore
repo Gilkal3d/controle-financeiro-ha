@@ -1,0 +1,11 @@
+# Contexto de build do add-on: mantén apenas o código-fonte
+**/node_modules
+server/public
+server/data
+data
+**/*.db
+**/*.db-*
+**/*.log
+.git
+.gitignore
+*.xlsx

@@ -1,0 +1,60 @@
+# Controle Financeiro (Fluxo)
+
+Controle financeiro completo para a sua casa: múltiplos usuários, despesas pessoais e compartilhadas, cartões e faturas, despesas fixas, orçamentos e relatórios — com dados 100% locais.
+
+## Instalar
+
+1. Adicione este repositório em **Configuração → Add-ons → Repositórios**.
+2. Instale o **Controle Financeiro** e clique em **Iniciar**.
+3. Abra **ABRIR WEB UI** (o acesso pelo painel é automático via ingress; nenhuma porta precisa ser aberta).
+
+## Primeiro acesso e múltiplos usuários
+
+1. Escolha **Criar conta** — a primeira pessoa cria o **espaço financeiro** da casa.
+2. Em **Configurações** copie o **código de convite**.
+3. A segunda pessoa acessa **Criar conta** e informa o código (ou entra depois pela opção de convite).
+4. Cada usuário vê apenas as **suas** despesas por padrão; despesas **compartilhadas** aparecem para todos e entram na página **Acertos** (quem deve quem).
+
+## Funcionalidades
+
+- **Cartões e faturas**: compras ficam pendentes até a fatura ser paga; pagar a fatura gera a transferência conta → cartão e marca as compras como pagas.
+- **Parcelamento**: informe o valor da parcela e o nº de parcelas — as parcelas mensais são criadas automaticamente.
+- **Despesas fixas**: cadastre uma vez; o lançamento mensal é idempotente (não duplica).
+- **Ganhos, transferências, orçamentos** por categoria com barra de progresso.
+- **Relatórios**: evolução de 12 meses, despesas por categoria, saldo e economia — com alternância entre *Minha parte* e *Espaço inteiro*.
+- **Tema claro/escuro**, layout responsivo e exportação **CSV**.
+- **API pública** para sensores REST do Home Assistant.
+
+## Opções
+
+| Opção | Padrão | Descrição |
+| --- | --- | --- |
+| `allow_demo` | `false` | Libera o botão e a rota de dados de demonstração. Desative em uso real. |
+
+## Sensores no Home Assistant
+
+1. No sistema, abra **Configurações → Tokens do Home Assistant** e crie um token (copie-o — ele só aparece uma vez).
+2. Exponha a porta `3000/tcp` na aba **Rede** do add-on (opcional, necessária para sensores REST).
+3. Use no seu `configuration.yaml`:
+
+```yaml
+rest:
+  - resource: http://homeassistant.local:3000/api/public/ha/summary
+    headers:
+      Authorization: Bearer SEU_TOKEN_AQUI
+    scan_interval: 300
+    sensor:
+      - name: "Finanças - Saldo do mês"
+        value_template: "{{ value_json.balance }}"
+        unit_of_measurement: "BRL"
+      - name: "Finanças - Faturas em aberto"
+        value_template: "{{ value_json.openInvoices }}"
+        unit_of_measurement: "BRL"
+```
+
+O resumo inclui `income`, `expenses`, `balance`, `openInvoices`, `cardDebt`, `pendingBillsAmount`, `iOwe`, `owedToMe`, `cards[]`, `categories[]`, `budgets[]` e `upcoming[]`.
+
+## Dados e backups
+
+- Banco SQLite em **`/data/controle-financeiro.db`** — persistente entre reinícios.
+- Os **backups do Home Assistant** incluem `/data` automaticamente.

@@ -1,0 +1,13 @@
+# Dependências e build
+node_modules/
+addon/server/public/
+*.log
+
+# Banco de dados local
+*.db
+*.db-*
+data/
+
+# Sistema
+.DS_Store
+Thumbs.db

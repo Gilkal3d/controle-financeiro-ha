@@ -1,0 +1,26 @@
+name: Controle Financeiro
+version: "1.0.0"
+slug: controle_financeiro
+description: Controle financeiro completo com múltiplos usuários, cartões, despesas fixas, orçamentos e relatórios
+url: https://github.com/Gilkal3d/controle-financeiro-ha
+arch:
+  - aarch64
+  - amd64
+  - armhf
+  - armv7
+  - i386
+init: false
+startup: application
+ingress: true
+ingress_port: 3000
+panel_icon: mdi:cash-multiple
+panel_title: Controle Financeiro
+watchdog: http://[HOST]:[PORT:3000]/api/health
+ports:
+  3000/tcp: null
+ports_description:
+  3000/tcp: Acesso direto fora do ingress (opcional)
+options:
+  allow_demo: false
+schema:
+  allow_demo: bool
