@@ -10,7 +10,7 @@ import {
 } from '../components/ui';
 import {
   BadgeCheck, Check, Copy, Database, Download, FileSpreadsheet, Info, KeyRound,
-  Link2, LogOut, Pencil, Plus, RefreshCw, RotateCcw, Server, ShieldCheck, Tags,
+  Link2, LogOut, Pencil, Plus, RefreshCw, RotateCcw, Server, ShieldCheck, Sparkles, Tags,
   Trash2, User, Users
 } from '../components/icons';
 import { CategoryBadge } from '../components/ui';
