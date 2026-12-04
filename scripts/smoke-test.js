@@ -10,6 +10,9 @@ const BASE = process.env.BASE || 'http://localhost:3100';
 function makeClient() {
   const jar = new Map();
   return {
+    cookieHeader() {
+      return [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+    },
     async req(method, path, body, extraHeaders = {}) {
       const cookie = [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
       const res = await fetch(BASE + path, {
@@ -121,6 +124,171 @@ function assert(cond, msg) {
     Number(owed2.iOwe ?? 0) === 60 || Number(owed2.net ?? 0) === -60,
     'usuário 2 deve R$ 60 no acerto'
   );
+
+  // ---------- Regressões das correções de segurança ----------
+
+  // Requisição que NÃO lança erro (para testes que esperam 4xx)
+  const rawReq = async (method, path, body, headers = {}) => {
+    const res = await fetch(BASE + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    const text = await res.text();
+    let data;
+    try { data = JSON.parse(text); } catch { data = text; }
+    return { status: res.status, ok: res.ok, data, headers: res.headers };
+  };
+
+  // 1) Cabeçalhos de segurança (CSP anti-clickjacking fora do ingress)
+  const rootRes = await fetch(`${BASE}/`);
+  const csp = rootRes.headers.get('content-security-policy') || '';
+  assert(csp.includes("frame-ancestors 'self'"), 'CSP presente com frame-ancestors \'self\' em acesso direto');
+  assert(rootRes.headers.get('x-content-type-options') === 'nosniff', 'X-Content-Type-Options: nosniff');
+  const ingressRes = await fetch(`${BASE}/`, { headers: { 'X-Ingress-Path': '/api/hassio_ingress/xyz' } });
+  const cspIngress = ingressRes.headers.get('content-security-policy') || '';
+  assert(cspIngress.includes('frame-ancestors *'), 'CSP libera o iframe quando a requisição vem do ingress do HA');
+  assert(!ingressRes.headers.get('x-frame-options'), 'X-Frame-Options omitido no ingress (não quebraria o iframe)');
+
+  // 2) Export JSON: usuário 2 não vê a despesa pessoal do usuário 1
+  const personal = await u1.req('POST', '/api/transactions', {
+    type: 'expense',
+    description: 'Segredo do usuario 1',
+    amount: 10,
+    date: '2026-12-06',
+    accountId: account.id,
+    visibility: 'personal',
+    participantIds: [demo.user.id],
+    status: 'paid'
+  }, hh);
+  assert(personal.transactions?.length === 1, 'despesa pessoal criada pelo usuário 1');
+  const export1 = await u1.req('GET', '/api/households/current/export', undefined, hh);
+  assert(
+    (export1.transactions || []).some((t) => t.description === 'Segredo do usuario 1'),
+    'export do usuário 1 inclui a despesa pessoal dele'
+  );
+  const export2 = await u2.req('GET', '/api/households/current/export', undefined, hh);
+  assert(
+    !(export2.transactions || []).some((t) => t.description === 'Segredo do usuario 1'),
+    'export do usuário 2 NÃO inclui a despesa pessoal do usuário 1'
+  );
+
+  // 3) Injeção de fórmula no CSV
+  const evilTx = await u1.req('POST', '/api/transactions', {
+    type: 'expense',
+    description: '=SUM(A1:A2)+cmd|calc',
+    amount: 5,
+    date: '2026-12-07',
+    accountId: account.id,
+    visibility: 'personal',
+    participantIds: [demo.user.id],
+    status: 'paid'
+  }, hh);
+  assert(evilTx.transactions?.length === 1, 'despesa com descrição-hostil criada');
+  const csvRes = await fetch(`${BASE}/api/reports/export.csv?month=2026-12`, {
+    headers: { Cookie: u1.cookieHeader() }
+  });
+  const csvText = await csvRes.text();
+  assert(csvRes.ok && csvText.includes("'=SUM"), 'célula de fórmula no CSV recebe apóstrofo');
+  assert(!csvText.includes('"=SUM'), 'CSV não contém fórmula exposta entre aspas');
+
+  // 4) Token do Home Assistant: somente no cabeçalho Authorization
+  const tok = await u1.req('POST', '/api/ha/tokens', { name: 'Smoke Token' }, hh);
+  assert(typeof tok.token === 'string' && tok.token.startsWith('cfn_'), 'token de API criado');
+  const viaQuery = await rawReq('GET', `/api/public/ha/summary?month=2026-12&token=${tok.token}`);
+  assert(viaQuery.status === 401, `token na query string é recusado (recebeu ${viaQuery.status})`);
+  const viaHeader = await rawReq('GET', '/api/public/ha/summary?month=2026-12', undefined, {
+    Authorization: `Bearer ${tok.token}`
+  });
+  assert(viaHeader.ok, 'token no cabeçalho Authorization é aceito');
+
+  // 5) Validação de cor (injeção de CSS/URL)
+  const badCat = await rawReq('POST', '/api/categories', {
+    name: 'Categoria Hostil',
+    kind: 'expense',
+    color: 'red; background:url(http://evil)'
+  }, { Cookie: u1.cookieHeader(), ...hh });
+  assert(badCat.status === 400, `cor inválida rejeitada em categoria (recebeu ${badCat.status})`);
+  const badProfile = await rawReq('PUT', '/api/auth/profile', {
+    name: 'Demo',
+    email: demo.user.email,
+    avatarColor: 'url(javascript:alert(1))'
+  }, { Cookie: u1.cookieHeader() });
+  assert(badProfile.status === 400, `cor de perfil inválida rejeitada (recebeu ${badProfile.status})`);
+
+  // 6) Conta compartilhada: titularidade e restauração
+  const acc2 = await u1.req('POST', '/api/accounts', {
+    name: 'Conta de Teste',
+    type: 'checking',
+    shared: true
+  }, hh);
+  const acc2Id = acc2.account?.id;
+  assert(acc2Id, 'conta compartilhada criada');
+  await u1.req('POST', '/api/transactions', {
+    type: 'expense', description: 'Lancamento u1 na conta', amount: 1,
+    date: '2026-12-08', accountId: acc2Id, visibility: 'personal',
+    participantIds: [demo.user.id], status: 'paid'
+  }, hh);
+  await u2.req('POST', '/api/transactions', {
+    type: 'expense', description: 'Lancamento u2 na conta', amount: 2,
+    date: '2026-12-08', accountId: acc2Id, visibility: 'personal',
+    participantIds: [joined.user.id], status: 'paid'
+  }, hh);
+
+  const steal = await rawReq('PUT', `/api/accounts/${acc2Id}`, {
+    ownerUserId: joined.user.id
+  }, { Cookie: u2.cookieHeader(), ...hh });
+  assert(
+    steal.status === 403 || steal.status === 400,
+    `membro não pode privatizar conta compartilhada (recebeu ${steal.status})`
+  );
+  const ownerPriv = await rawReq('PUT', `/api/accounts/${acc2Id}`, {
+    ownerUserId: demo.user.id
+  }, { Cookie: u1.cookieHeader(), ...hh });
+  assert(
+    ownerPriv.status === 400,
+    `conta com lançamentos de outro membro não é privatizada (recebeu ${ownerPriv.status})`
+  );
+
+  const del2 = await u1.req('DELETE', `/api/accounts/${acc2Id}`, undefined, hh);
+  assert(del2.archived === true, 'conta com lançamentos é arquivada ao excluir');
+  const restoreMember = await rawReq('POST', `/api/accounts/${acc2Id}/restore`, {}, {
+    Cookie: u2.cookieHeader(), ...hh
+  });
+  assert(restoreMember.status === 403, `membro não pode restaurar conta (recebeu ${restoreMember.status})`);
+  const restoreOwner = await u1.req('POST', `/api/accounts/${acc2Id}/restore`, {}, hh);
+  assert(restoreOwner.ok, 'proprietário restaura a conta');
+
+  // 7) Limite de tamanho de campos de texto
+  const bigText = await rawReq('POST', '/api/transactions', {
+    type: 'expense', description: 'x'.repeat(1500), amount: 1,
+    date: '2026-12-09', accountId: acc2Id, visibility: 'personal',
+    participantIds: [demo.user.id], status: 'paid'
+  }, { Cookie: u1.cookieHeader(), ...hh });
+  assert(bigText.status === 400, `texto acima de 1000 caracteres rejeitado (recebeu ${bigText.status})`);
+
+  // 8) Rate limit de login imune a X-Forwarded-For forjado
+  let limited = false;
+  for (let i = 0; i < 14 && !limited; i++) {
+    const r = await rawReq('POST', '/api/auth/login', {
+      email: 'naoexiste@teste.local',
+      password: 'senha-errada'
+    }, { 'X-Forwarded-For': `203.0.113.${i}` });
+    if (r.status === 429) limited = true;
+  }
+  assert(limited, 'rate limit de login resiste a X-Forwarded-For forjado');
+
+  // 9) Troca de senha revoga as demais sessões
+  const oldCookie = u1.cookieHeader();
+  const pwd = await u1.req('POST', '/api/auth/password', {
+    currentPassword: 'demo1234',
+    newPassword: 'senhaNova123'
+  });
+  assert(pwd.ok === true, 'senha alterada com sucesso');
+  const oldSession = await rawReq('GET', '/api/auth/me', undefined, { Cookie: oldCookie });
+  assert(oldSession.status === 401, `sessão antiga revogada após troca de senha (recebeu ${oldSession.status})`);
+  const newSession = await rawReq('GET', '/api/auth/me', undefined, { Cookie: u1.cookieHeader() });
+  assert(newSession.ok, 'nova sessão emitida na troca de senha continua válida');
 
   console.log('\nTodos os testes passaram.');
 })().catch((err) => {

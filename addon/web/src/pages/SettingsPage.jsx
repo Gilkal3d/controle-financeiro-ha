@@ -105,9 +105,11 @@ export default function SettingsPage() {
     [categories, categoryKind]
   );
 
-  const exampleUrl = `${window.location.origin}${endpoints.summary || '/api/public/ha/summary'}?token=SEU_TOKEN`;
+  const exampleUrl = `${window.location.origin}${endpoints.summary || '/api/public/ha/summary'}`;
   const yamlExample = `rest:
   - resource: "${exampleUrl}"
+    headers:
+      Authorization: "Bearer SEU_TOKEN"
     scan_interval: 300
     sensor:
       - name: "Fluxo saldo do mês"
@@ -654,7 +656,7 @@ export default function SettingsPage() {
                 </div>
                 <div className="inline-note soft">
                   <Info size={16} />
-                  <span>O endpoint aceita <code>?token=</code> ou o cabeçalho <code>Authorization: Bearer</code>. Use HTTPS quando acessar de fora da rede local.</span>
+                  <span>Envie o token no cabeçalho <code>Authorization: Bearer</code> (não coloque na URL). Use HTTPS quando acessar de fora da rede local.</span>
                 </div>
               </Card>
             </div>
@@ -776,7 +778,7 @@ export default function SettingsPage() {
           </div>
           <code>{newToken}</code>
           <p className="small-text muted">
-            Exemplo de endpoint: <code>{endpoints.summary || '/api/public/ha/summary'}?token={newToken}</code>
+            Envie no cabeçalho: <code>Authorization: Bearer {newToken}</code>
           </p>
         </div>
       </Modal>

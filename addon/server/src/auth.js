@@ -48,7 +48,10 @@ function verifyPassword(password, stored) {
 function signSession(userId) {
   const header = base64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const exp = Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400;
-  const payload = base64url(JSON.stringify({ sub: userId, exp }));
+  const row = get('SELECT session_version FROM users WHERE id = ?', [userId]);
+  const payload = base64url(
+    JSON.stringify({ sub: userId, v: row ? row.session_version : 0, exp })
+  );
   const signature = crypto
     .createHmac('sha256', SECRET)
     .update(`${header}.${payload}`)
@@ -87,16 +90,29 @@ function parseCookies(req) {
   return cookies;
 }
 
+// Cookie marcado como Secure quando a requisição chega por HTTPS (o proxy do
+// ingress do HA envia X-Forwarded-Proto: https). Esse cabeçalho só afeta o
+// próprio cliente que o envia — não há risco de um terceiro forjá-lo para os outros.
+function isSecureRequest(res) {
+  const req = res.req;
+  if (!req) return false;
+  if (req.secure) return true;
+  const forwardedProto = String(req.get('X-Forwarded-Proto') || '').split(',')[0].trim().toLowerCase();
+  return forwardedProto === 'https';
+}
+
 function setSessionCookie(res, token) {
   const maxAge = SESSION_DAYS * 24 * 60 * 60;
+  const secure = isSecureRequest(res) ? '; Secure' : '';
   res.setHeader(
     'Set-Cookie',
-    `${COOKIE_NAME}=${encodeURIComponent(token)}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax`
+    `${COOKIE_NAME}=${encodeURIComponent(token)}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secure}`
   );
 }
 
 function clearSessionCookie(res) {
-  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax`);
+  const secure = isSecureRequest(res) ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure}`);
 }
 
 function getSessionToken(req) {
@@ -109,7 +125,8 @@ function getSessionToken(req) {
 
 function loadUserById(id) {
   return get(
-    `SELECT id, name, email, avatar_color AS avatarColor, created_at AS createdAt
+    `SELECT id, name, email, avatar_color AS avatarColor, session_version AS sessionVersion,
+            created_at AS createdAt
      FROM users WHERE id = ?`,
     [id]
   );
@@ -124,6 +141,10 @@ function requireAuth(req, res, next) {
   const user = loadUserById(session.sub);
   if (!user) {
     return res.status(401).json({ error: 'Usuário não encontrado.' });
+  }
+  // Sessões emitidas antes de uma troca de senha (v anterior) são revogadas.
+  if ((session.v || 0) !== (user.sessionVersion || 0)) {
+    return res.status(401).json({ error: 'Sessão expirada. Entre novamente.' });
   }
   req.user = user;
   req.sessionToken = token;

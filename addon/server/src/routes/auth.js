@@ -1,8 +1,9 @@
 'use strict';
 
 const express = require('express');
+const crypto = require('node:crypto');
 const { get, run, transaction } = require('../db');
-const { uid, todayISO, normalizeEmail } = require('../utils');
+const { uid, todayISO, normalizeEmail, isHexColor } = require('../utils');
 const {
   hashPassword,
   verifyPassword,
@@ -20,10 +21,25 @@ const router = express.Router();
 const attempts = new Map();
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 12;
+const MAX_TRACKED_KEYS = 10000;
+
+// Hash usado quando o e-mail não existe: mantém o tempo de resposta do login
+// igual ao de uma tentativa com senha errada (evita enumeração por timing).
+const DUMMY_HASH = hashPassword(crypto.randomBytes(16).toString('hex'));
+
+function pruneAttempts(now) {
+  if (attempts.size < MAX_TRACKED_KEYS) return;
+  for (const [key, entry] of attempts) {
+    if (now - entry.started > WINDOW_MS) attempts.delete(key);
+  }
+  // Rede de segurança: se ainda estiver grande demais, limpa tudo (janela curta).
+  if (attempts.size >= MAX_TRACKED_KEYS) attempts.clear();
+}
 
 function rateLimit(req) {
   const key = `${req.ip}|${normalizeEmail(req.body?.email)}`;
   const now = Date.now();
+  pruneAttempts(now);
   const entry = attempts.get(key);
   if (!entry || now - entry.started > WINDOW_MS) {
     attempts.set(key, { count: 1, started: now });
@@ -57,8 +73,11 @@ router.post('/register', asyncRoute(async (req, res) => {
   if (name.length < 2) fail(400, 'Informe seu nome completo.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Informe um e-mail válido.');
   if (password.length < 8) fail(400, 'A senha precisa ter pelo menos 8 caracteres.');
+  const avatarColor = req.body?.avatarColor || '#1F9D6B';
+  if (!isHexColor(avatarColor)) fail(400, 'Cor de perfil inválida.');
+  // Mensagem genérica: não confirma se o e-mail já existe (evita enumeração).
   if (get('SELECT 1 AS x FROM users WHERE email = ?', [email])) {
-    fail(409, 'Este e-mail já está cadastrado. Faça login.');
+    fail(400, 'Não foi possível concluir o cadastro. Verifique os dados informados.');
   }
 
   const now = new Date().toISOString();
@@ -66,7 +85,7 @@ router.post('/register', asyncRoute(async (req, res) => {
     id: uid('usr_'),
     name,
     email,
-    avatarColor: req.body?.avatarColor || '#1F9D6B'
+    avatarColor
   };
 
   let householdId = null;
@@ -116,7 +135,9 @@ router.post('/login', asyncRoute(async (req, res) => {
   const password = String(req.body?.password || '');
   if (!email || !password) fail(400, 'Informe e-mail e senha.');
   const user = get('SELECT * FROM users WHERE email = ?', [email]);
-  if (!user || !verifyPassword(password, user.password_hash)) {
+  // Sempre executa o verify (contra hash real ou fictício) para igualar o timing.
+  const valid = verifyPassword(password, user ? user.password_hash : DUMMY_HASH);
+  if (!user || !valid) {
     fail(401, 'E-mail ou senha incorretos.');
   }
   setSessionCookie(res, signSession(user.id));
@@ -144,6 +165,7 @@ router.put('/profile', requireAuth, asyncRoute(async (req, res) => {
   const avatarColor = req.body?.avatarColor || req.user.avatarColor;
   if (name.length < 2) fail(400, 'Informe seu nome.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Informe um e-mail válido.');
+  if (!isHexColor(avatarColor)) fail(400, 'Cor de perfil inválida.');
   const exists = get('SELECT 1 AS x FROM users WHERE email = ? AND id != ?', [email, req.user.id]);
   if (exists) fail(409, 'Este e-mail já está em uso.');
   run(
@@ -161,13 +183,17 @@ router.post('/password', requireAuth, asyncRoute(async (req, res) => {
   if (!verifyPassword(currentPassword, user.password_hash)) {
     fail(400, 'Senha atual incorreta.');
   }
-  run('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?', [
-    hashPassword(newPassword), new Date().toISOString(), req.user.id
-  ]);
+  run(
+    'UPDATE users SET password_hash = ?, session_version = session_version + 1, updated_at = ? WHERE id = ?',
+    [hashPassword(newPassword), new Date().toISOString(), req.user.id]
+  );
+  // Revoga todas as outras sessões e emite um cookie novo para a sessão atual.
+  setSessionCookie(res, signSession(req.user.id));
   res.json({ ok: true });
 }));
 
 router.post('/join', requireAuth, asyncRoute(async (req, res) => {
+  rateLimit(req);
   const code = String(req.body?.inviteCode || '').trim().toUpperCase();
   if (!code) fail(400, 'Informe o código do convite.');
   const household = get('SELECT * FROM households WHERE invite_code = ?', [code]);
@@ -185,6 +211,7 @@ router.post('/join', requireAuth, asyncRoute(async (req, res) => {
 router.post('/demo', asyncRoute(async (req, res) => {
   // Atalho usado apenas em ambiente local para criar uma conta de demonstração.
   if (process.env.ALLOW_DEMO !== '1') fail(404, 'Rota indisponível.');
+  rateLimit(req);
   const now = new Date().toISOString();
   const user = { id: uid('usr_'), name: 'Demo', email: `demo-${Date.now()}@local`, avatarColor: '#1F9D6B' };
   const hid = uid('hsh_');

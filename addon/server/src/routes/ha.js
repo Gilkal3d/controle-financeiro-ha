@@ -76,9 +76,11 @@ publicRouter.use((req, res, next) => {
 });
 
 function tokenFromRequest(req) {
+  // Token somente no cabeçalho: valores em query string vazariam em logs de
+  // proxy, histórico de navegador e headers de referrer.
   const auth = req.headers.authorization || '';
   if (auth.toLowerCase().startsWith('bearer ')) return auth.slice(7).trim();
-  return req.query.token ? String(req.query.token) : null;
+  return null;
 }
 
 function authenticateToken(req, res, next) {

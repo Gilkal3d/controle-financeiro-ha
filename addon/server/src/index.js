@@ -24,17 +24,76 @@ const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const publicDir = path.resolve(__dirname, '..', 'public');
 
-app.set('trust proxy', true);
+// X-Forwarded-For NÃO é confiável: com trust proxy habilitado, qualquer cliente
+// direto poderia forjar o IP e burlar o rate limit de login. O rate limit usa o
+// endereço real do socket. HTTPS é detectado via X-Forwarded-Proto (definido pelo
+// proxy do ingress do HA) apenas para marcar cookies como Secure e enviar HSTS —
+// esse cabeçalho só afeta quem o envia.
+app.set('trust proxy', false);
 app.disable('x-powered-by');
 app.use(express.json({ limit: '3mb' }));
 app.use((req, res, next) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Referrer-Policy', 'same-origin');
   if (req.path.startsWith('/api/')) {
     res.setHeader('Cache-Control', 'no-store');
   }
   next();
 });
+
+// Cabeçalhos de segurança em todas as respostas.
+// O Home Assistant carrega o add-on dentro de um iframe pelo ingress: quando a
+// requisição vem do proxy do HA (X-Ingress-Path), liberamos o enquadramento;
+// em acesso direto, bloqueamos (anti clickjacking).
+app.use((req, res, next) => {
+  const behindIngress = Boolean(req.get('X-Ingress-Path'));
+  const csp = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    `frame-ancestors ${behindIngress ? '*' : "'self'"}`
+  ].join('; ');
+  res.setHeader('Content-Security-Policy', csp);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (!behindIngress) res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  const forwardedProto = String(req.get('X-Forwarded-Proto') || '').split(',')[0].trim().toLowerCase();
+  if (req.secure || forwardedProto === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+  }
+  next();
+});
+
+// Limita o tamanho de campos de texto no corpo JSON (evita registros ilimitados).
+const MAX_TEXT_LENGTH = 1000;
+function limitTextFields(req, res, next) {
+  if (req.body && typeof req.body === 'object') {
+    const stack = [req.body];
+    while (stack.length) {
+      const current = stack.pop();
+      if (Array.isArray(current)) {
+        stack.push(...current);
+        continue;
+      }
+      for (const value of Object.values(current)) {
+        if (typeof value === 'string' && value.length > MAX_TEXT_LENGTH) {
+          return res.status(400).json({
+            error: `Texto excede o limite de ${MAX_TEXT_LENGTH} caracteres.`
+          });
+        }
+        if (value && typeof value === 'object') stack.push(value);
+      }
+    }
+  }
+  next();
+}
+
+app.use('/api', limitTextFields);
 
 app.get('/api/health', (req, res) => {
   res.json({

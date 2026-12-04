@@ -138,7 +138,12 @@ function splitEqual(amount, userIds) {
 }
 
 function csvCell(value) {
-  const s = value == null ? '' : String(value);
+  let s = value == null ? '' : String(value);
+  // Proteção contra injeção de fórmula (CSV injection) em planilhas:
+  // células iniciadas por = + @ (ou tab/CR) — e números negativos que não
+  // sejam valores puros, como "-2+3+cmd|..." — ganham um apóstrofo.
+  const isPlainNumber = /^-?\d+(?:[.,]\d+)?$/.test(s.trim());
+  if (!isPlainNumber && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return `"${s.replace(/"/g, '""')}"`;
 }
 
@@ -155,6 +160,10 @@ function parseBoolean(value, fallback = false) {
 
 function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
+}
+
+function isHexColor(value) {
+  return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(String(value || ''));
 }
 
 module.exports = {
@@ -178,5 +187,6 @@ module.exports = {
   splitEqual,
   toCSV,
   parseBoolean,
-  normalizeEmail
+  normalizeEmail,
+  isHexColor
 };

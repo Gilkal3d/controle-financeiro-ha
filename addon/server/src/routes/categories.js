@@ -2,7 +2,7 @@
 
 const express = require('express');
 const { all, get, run } = require('../db');
-const { uid } = require('../utils');
+const { uid, isHexColor } = require('../utils');
 const { asyncRoute, fail } = require('../helpers');
 
 const router = express.Router();
@@ -32,6 +32,8 @@ router.post('/', asyncRoute(async (req, res) => {
   const name = String(req.body?.name || '').trim();
   const kind = req.body?.kind === 'income' ? 'income' : 'expense';
   if (name.length < 2) fail(400, 'Informe um nome para a categoria.');
+  const color = req.body?.color || (kind === 'income' ? '#16A34A' : '#64748B');
+  if (!isHexColor(color)) fail(400, 'Cor inválida.');
   if (get('SELECT 1 AS x FROM categories WHERE household_id = ? AND name = ? AND kind = ?', [req.householdId, name, kind])) {
     fail(409, 'Já existe uma categoria com este nome.');
   }
@@ -42,7 +44,7 @@ router.post('/', asyncRoute(async (req, res) => {
      VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
     [
       id, req.householdId, req.body?.parentId || null, name, kind,
-      req.body?.color || (kind === 'income' ? '#16A34A' : '#64748B'),
+      color,
       req.body?.icon || 'circle-ellipsis', maxOrder + 1, new Date().toISOString()
     ]
   );
@@ -62,9 +64,11 @@ router.put('/:id', asyncRoute(async (req, res) => {
     [req.householdId, name, category.kind, category.id]
   );
   if (duplicate) fail(409, 'Já existe uma categoria com este nome.');
+  const color = req.body?.color || category.color;
+  if (!isHexColor(color)) fail(400, 'Cor inválida.');
   run(
     'UPDATE categories SET name = ?, color = ?, icon = ?, parent_id = ? WHERE id = ?',
-    [name, req.body?.color || category.color, req.body?.icon || category.icon, req.body?.parentId ?? category.parent_id, category.id]
+    [name, color, req.body?.icon || category.icon, req.body?.parentId ?? category.parent_id, category.id]
   );
   res.json({ category: get('SELECT * FROM categories WHERE id = ?', [category.id]) });
 }));

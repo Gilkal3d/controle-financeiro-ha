@@ -89,7 +89,7 @@ rest:
         icon: mdi:arrow-down-bold
 ```
 
-> Substitua `homeassistant.local:3000` pelo endereço e porta expostos na configuração **Rede** do add-on. O token também pode ser passado como `?token=...` na URL.
+> Substitua `homeassistant.local:3000` pelo endereço e porta expostos na configuração **Rede** do add-on. Envie o token sempre no cabeçalho `Authorization: Bearer` — ele não é aceito na URL (query string), para não vazar em logs.
 
 ### Endpoints públicos
 

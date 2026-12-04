@@ -1,5 +1,7 @@
 # Etapa de build: frontend (Vite) + dependências de produção do backend
-FROM node:24-alpine AS build
+# Imagem fixada por digest (multi-arch: amd64/arm64) para builds reprodutíveis.
+# Atualize o digest manualmente quando quiser subir a versão da imagem base.
+FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS build
 
 WORKDIR /app
 
@@ -19,7 +21,7 @@ COPY web ./web
 RUN cd web && npm run build
 
 # Etapa de runtime: apenas o backend e o SPA construído
-FROM node:24-alpine
+FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
 
 ENV NODE_ENV=production \
     PORT=3000 \

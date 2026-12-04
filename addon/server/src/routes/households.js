@@ -81,18 +81,29 @@ router.post('/current/demo', requireHousehold, asyncRoute(async (req, res) => {
 }));
 
 router.get('/current/export', requireHousehold, (req, res) => {
+  // O export espelha a visão do usuário: apenas transações que ele pode ver
+  // (compartilhadas consigo) e contas dele ou despersonalizadas.
+  const visibleTx = `FROM transactions t
+    WHERE t.household_id = ?
+      AND EXISTS (SELECT 1 FROM transaction_shares s
+                  WHERE s.transaction_id = t.id AND s.user_id = ?)`;
   const data = {
     exportedAt: new Date().toISOString(),
     household: get('SELECT * FROM households WHERE id = ?', [req.householdId]),
     members: getMembers(req.householdId),
     categories: all('SELECT * FROM categories WHERE household_id = ?', [req.householdId]),
-    accounts: all('SELECT * FROM accounts WHERE household_id = ?', [req.householdId]),
-    transactions: all('SELECT * FROM transactions WHERE household_id = ?', [req.householdId]),
+    accounts: all(
+      'SELECT * FROM accounts WHERE household_id = ? AND (owner_user_id IS NULL OR owner_user_id = ?)',
+      [req.householdId, req.user.id]
+    ),
+    transactions: all(`SELECT t.* ${visibleTx} ORDER BY t.date DESC`, [req.householdId, req.user.id]),
     shares: all(
       `SELECT s.* FROM transaction_shares s
        JOIN transactions t ON t.id = s.transaction_id
-       WHERE t.household_id = ?`,
-      [req.householdId]
+       WHERE t.household_id = ?
+         AND EXISTS (SELECT 1 FROM transaction_shares vs
+                     WHERE vs.transaction_id = t.id AND vs.user_id = ?)`,
+      [req.householdId, req.user.id]
     ),
     recurrences: all('SELECT * FROM recurrences WHERE household_id = ?', [req.householdId]),
     budgets: all('SELECT * FROM budgets WHERE household_id = ?', [req.householdId]),
