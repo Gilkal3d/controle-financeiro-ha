@@ -158,6 +158,7 @@ node scripts/smoke-test.js      # requer o backend rodando com ALLOW_DEMO=1
 ```
 
 - Requisitos: **Node.js ≥ 22.5** (testado com Node 24). Sem dependências nativas.
+- **Atalho no Windows:** execute `iniciar-servidor.bat` na raiz — ele instala dependências, builda o frontend na primeira vez e sobe o servidor em `http://localhost:3100` (pare com Ctrl+C).
 - Para publicar: faça push desta pasta no GitHub e adicione a URL do repositório no Home Assistant (**Configuração → Add-ons → Repositórios**).
 
 ---
