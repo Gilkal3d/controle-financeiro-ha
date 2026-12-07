@@ -23,6 +23,7 @@ Controle financeiro completo para a sua casa: múltiplos usuários, despesas pes
 - **Ganhos, transferências, orçamentos** por categoria com barra de progresso.
 - **Relatórios**: evolução de 12 meses, despesas por categoria, saldo e economia — com alternância entre *Minha parte* e *Espaço inteiro*.
 - **Tema claro/escuro**, layout responsivo e exportação **CSV**.
+- **Cor do site junto com a sua**: a cor do avatar escolhida em **Configurações → Perfil** também vira a cor de destaque do site (botões, destaques, navegação e gráficos).
 - **API pública** para sensores REST do Home Assistant.
 
 ## Recuperação de senha

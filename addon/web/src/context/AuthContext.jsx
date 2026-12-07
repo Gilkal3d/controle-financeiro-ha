@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, getStoredHouseholdId, storeHouseholdId } from '../lib/api';
+import { setAccent } from '../lib/accent';
 
 const AuthContext = createContext(null);
 
@@ -27,6 +28,11 @@ export function AuthProvider({ children }) {
       .finally(() => { if (mounted) setBoot(false); });
     return () => { mounted = false; };
   }, [applySession]);
+
+  // A cor do avatar do usuário logado também é a cor do site.
+  useEffect(() => {
+    if (user?.avatarColor) setAccent(user.avatarColor);
+  }, [user?.avatarColor]);
 
   useEffect(() => {
     const onUnauthorized = () => {

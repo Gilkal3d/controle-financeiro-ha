@@ -22,10 +22,12 @@
   --line: #e4e1d8;
   --line-strong: #d3cfc3;
 
+  /* --accent pode ser sobrescrito pelo usuário (cor do avatar). Os demais
+     tons são derivados dele para acompanhar qualquer cor escolhida. */
   --accent: #1f9d6b;
-  --accent-strong: #178058;
-  --accent-soft: #e4f5ec;
-  --accent-ink: #0f5c40;
+  --accent-strong: color-mix(in srgb, var(--accent) 80%, #000);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --accent-ink: color-mix(in srgb, var(--accent) 55%, #000);
 
   --gold: #e9b544;
   --gold-soft: #fbf0d5;
@@ -93,10 +95,11 @@
   --line: #22352b;
   --line-strong: #2f473a;
 
+  /* Mesma derivação do tema claro, calibrada para fundo escuro. */
   --accent: #3cbc86;
-  --accent-strong: #2fa876;
-  --accent-soft: #14352a;
-  --accent-ink: #9fe8c8;
+  --accent-strong: color-mix(in srgb, var(--accent) 88%, #000);
+  --accent-soft: color-mix(in srgb, var(--accent) 20%, var(--bg));
+  --accent-ink: color-mix(in srgb, var(--accent) 45%, #fff);
 
   --gold: #f0c35f;
   --gold-soft: #33280f;

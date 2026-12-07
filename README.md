@@ -18,6 +18,7 @@ Um sistema moderno (React + Node.js + SQLite) pensado para rodar inteiramente na
 - **Relatórios**: evolução de 12 meses, despesas por categoria, receitas × despesas, saldo, economia — com alternância entre *Minha parte* e *Espaço inteiro*.
 - **Contas e carteiras**: saldo atual calculado, contas bancárias e cartões.
 - **Tema claro/escuro**, layout responsivo (sidebar no desktop, barra inferior no celular) e exportação **CSV**.
+- **Cor do site junto com a sua**: em **Configurações → Perfil** escolha a cor do avatar e ela também vira a cor de destaque do site (botões, destaques, navegação e gráficos), nos dois temas.
 - **Recuperação de senha**: códigos de uso único, redefinição pelo administrador do espaço e reset via CLI.
 - **API pública para o Home Assistant**: tokens para sensores REST (saldo do mês, faturas pendentes etc.).
 - **Saúde do add-on**: `GET /api/health` usado pelo watchdog.

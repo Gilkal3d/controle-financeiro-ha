@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useUi } from '../context/UiContext';
 import { useApi } from '../hooks/useApi';
 import { api } from '../lib/api';
+import { previewAccent, setAccent } from '../lib/accent';
 import { brl, cn, formatDate, formatMonth } from '../lib/format';
 import {
   Avatar, Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, IconButton,
@@ -103,6 +104,14 @@ export default function SettingsPage() {
     if (!user) return;
     setProfile({ name: user.name || '', email: user.email || '', avatarColor: user.avatarColor || '#1F9D6B' });
   }, [user]);
+
+  // A cor do avatar escolhida aqui também vira a cor do site (prévia ao
+  // clicar; persistida ao salvar o perfil via AuthContext).
+  const savedAccent = useRef(null);
+  useEffect(() => {
+    if (user) savedAccent.current = user.avatarColor || null;
+  }, [user]);
+  useEffect(() => () => setAccent(savedAccent.current), []);
 
   useEffect(() => {
     if (household) setHouseholdName(household.name || '');
@@ -431,7 +440,10 @@ export default function SettingsPage() {
                       <Input type="email" value={profile.email} onChange={(event) => setProfile((prev) => ({ ...prev, email: event.target.value }))} />
                     </Field>
                   </div>
-                  <Field label="Cor do avatar">
+                  <Field
+                    label="Cor do avatar e do site"
+                    hint="Essa cor também será aplicada ao site: botões, destaques, navegação e gráficos passam a combinar com seu avatar."
+                  >
                     <div className="color-picker">
                       {AVATAR_COLORS.map((color) => (
                         <button
@@ -439,7 +451,10 @@ export default function SettingsPage() {
                           type="button"
                           className={cn('color-swatch', profile.avatarColor === color && 'is-active')}
                           style={{ background: color }}
-                          onClick={() => setProfile((prev) => ({ ...prev, avatarColor: color }))}
+                          onClick={() => {
+                            setProfile((prev) => ({ ...prev, avatarColor: color }));
+                            previewAccent(color);
+                          }}
                           aria-label={`Cor ${color}`}
                         >
                           {profile.avatarColor === color && <Check size={14} />}
