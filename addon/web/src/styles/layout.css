@@ -256,6 +256,19 @@
   inset: 0;
   z-index: 60;
   display: none;
+  /* No mobile o drawer é display:block (ver media query abaixo); sem estes
+     guardas o backdrop invisível (opacity: 0) cobriria a tela inteira e
+     engoliria todos os toques da aplicação. */
+  visibility: hidden;
+  pointer-events: none;
+  /* Mantém visível durante a animação de fecho (0.26s) e só então oculta. */
+  transition: visibility 0s linear 0.26s;
+}
+
+.drawer.is-open {
+  visibility: visible;
+  pointer-events: auto;
+  transition-delay: 0s;
 }
 
 .drawer-backdrop {
