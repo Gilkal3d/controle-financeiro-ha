@@ -11,7 +11,7 @@ import {
   AccountBars, CashflowChart, CategoryDonut, MemberBars
 } from '../components/charts';
 import {
-  ArrowRight, CalendarDays, CreditCard, HandCoins, PiggyBank, Plus,
+  ArrowRight, CalendarDays, Clock, CreditCard, HandCoins, Plus,
   Repeat, Target, TrendingUp, Users, Wallet
 } from '../components/icons';
 import { ErrorBlock, LoadingBlock, ScopeSwitch, TxList } from '../components/common';
@@ -122,11 +122,13 @@ export default function DashboardPage({ navigate }) {
           hint="vs. mês anterior"
         />
         <StatCard
-          label="Economia do mês"
-          value={`${Math.round(Number(summary.savingsRate) || 0)}%`}
-          icon={PiggyBank}
-          tone="accent"
-          hint={`${brl(summary.net)} guardados`}
+          label="Falta pagar"
+          value={brl(Number(summary.pending) || 0)}
+          icon={Clock}
+          tone="warning"
+          hint={Number(summary.pending) > 0
+            ? `${brl(Number(summary.paid) || 0)} já pago de ${brl(summary.expenses)}`
+            : 'Tudo pago neste mês'}
         />
         <StatCard
           label="Faturas em aberto"
