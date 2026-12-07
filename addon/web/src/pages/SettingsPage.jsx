@@ -81,15 +81,23 @@ export default function SettingsPage() {
   const [tokenDeleting, setTokenDeleting] = useState(null);
   const [tokenWorking, setTokenWorking] = useState(false);
 
+  const [codesPassword, setCodesPassword] = useState('');
+  const [codesWorking, setCodesWorking] = useState(false);
+  const [generatedCodes, setGeneratedCodes] = useState(null);
+  const [resetMember, setResetMember] = useState(null);
+  const [resetResult, setResetResult] = useState(null);
+
   const { data: householdData, loading: householdLoading, error: householdError, reload: reloadHousehold } = useApi('/households/current');
   const { data: categoriesData, reload: reloadCategories } = useApi('/categories?includeArchived=1');
   const { data: tokensData, reload: reloadTokens } = useApi('/ha/tokens');
+  const { data: codesData, reload: reloadCodes } = useApi('/auth/recovery-codes');
 
   const household = householdData?.household;
   const members = householdData?.members || [];
   const categories = categoriesData?.categories || [];
   const tokens = tokensData?.tokens || [];
   const endpoints = tokensData?.endpoints || {};
+  const codesCount = codesData?.count ?? 0;
 
   useEffect(() => {
     if (!user) return;
@@ -199,6 +207,40 @@ export default function SettingsPage() {
       toast('Membro removido do espaço.');
       setRemoveMember(null);
       reloadHousehold(true);
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setSpaceWorking(false);
+    }
+  };
+
+  // Gera (ou regenera) os 8 códigos de uso único. Exibidos apenas uma vez.
+  const generateCodes = async (event) => {
+    event.preventDefault();
+    if (!codesPassword) return toast('Informe sua senha atual.', 'error');
+    setCodesWorking(true);
+    try {
+      const result = await api.post('/auth/recovery-codes', { currentPassword: codesPassword });
+      setGeneratedCodes(result.codes);
+      setCodesPassword('');
+      reloadCodes(true);
+      toast('Códigos gerados. Salve-os agora.');
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setCodesWorking(false);
+    }
+  };
+
+  // O administrador gera uma senha temporária para um membro.
+  const doResetPassword = async () => {
+    if (!resetMember) return;
+    setSpaceWorking(true);
+    try {
+      const result = await api.post(`/households/current/members/${resetMember.id}/reset-password`);
+      setResetResult({ ...result, name: resetMember.name });
+      setResetMember(null);
+      toast('Senha temporária gerada.');
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -431,6 +473,32 @@ export default function SettingsPage() {
                   </div>
                 </form>
               </Card>
+
+              <Card>
+                <CardHeader
+                  title="Códigos de recuperação"
+                  subtitle="Para voltar a acessar sua conta se esquecer a senha"
+                  action={<Badge tone={codesCount > 0 ? 'accent' : 'neutral'}>{codesCount > 0 ? `${codesCount} disponíveis` : 'Nenhum'}</Badge>}
+                />
+                <p className="small-text muted">
+                  Gere 8 códigos de uso único e guarde em local seguro (impresso ou gestor de senhas).
+                  Cada código serve uma vez e os atuais são substituídos ao gerar novos.
+                </p>
+                <form className="inline-form" onSubmit={generateCodes}>
+                  <Field label="Senha atual" className="grow">
+                    <Input
+                      type="password"
+                      autoComplete="current-password"
+                      value={codesPassword}
+                      onChange={(event) => setCodesPassword(event.target.value)}
+                      placeholder="••••••••"
+                    />
+                  </Field>
+                  <Button type="submit" variant="secondary" loading={codesWorking} icon={KeyRound}>
+                    {codesCount > 0 ? 'Regenerar códigos' : 'Gerar códigos'}
+                  </Button>
+                </form>
+              </Card>
             </div>
           )}
 
@@ -501,6 +569,9 @@ export default function SettingsPage() {
                           <Badge tone={member.role === 'owner' ? 'accent' : 'neutral'}>
                             {member.role === 'owner' ? 'Administrador' : 'Membro'}
                           </Badge>
+                          {isOwner && member.id !== user?.id && (
+                            <IconButton icon={KeyRound} size="sm" label="Redefinir senha do membro" onClick={() => setResetMember(member)} />
+                          )}
                           {isOwner && member.id !== user?.id && member.role !== 'owner' && (
                             <IconButton icon={Trash2} size="sm" label="Remover membro" onClick={() => setRemoveMember(member)} />
                           )}
@@ -780,6 +851,69 @@ export default function SettingsPage() {
           <p className="small-text muted">
             Envie no cabeçalho: <code>Authorization: Bearer {newToken}</code>
           </p>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(resetMember)}
+        onClose={() => setResetMember(null)}
+        onConfirm={doResetPassword}
+        loading={spaceWorking}
+        danger
+        title="Redefinir senha do membro"
+        confirmLabel="Gerar senha temporária"
+        message={`${resetMember?.name || 'Este membro'} terá a senha substituída por uma temporária e será obrigado a criar uma nova no próximo login. As sessões abertas serão encerradas.`}
+      />
+
+      <Modal
+        open={Boolean(resetResult)}
+        onClose={() => setResetResult(null)}
+        title="Senha temporária"
+        subtitle={resetResult ? `Para ${resetResult.name}` : ''}
+        size="md"
+        footer={(
+          <>
+            <Button variant="ghost" onClick={() => setResetResult(null)}>Fechar</Button>
+            <Button icon={Copy} onClick={async () => {
+              const ok = await copyText(resetResult?.temporaryPassword || '');
+              toast(ok ? 'Senha copiada.' : 'Não foi possível copiar.', ok ? 'success' : 'error');
+            }}>Copiar senha</Button>
+          </>
+        )}
+      >
+        <div className="token-reveal">
+          <div className="inline-note">
+            <KeyRound size={17} />
+            <span>Entregue esta senha ao membro. Ela será exibida apenas uma vez e deverá ser trocada no próximo login.</span>
+          </div>
+          <code>{resetResult?.temporaryPassword}</code>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(generatedCodes)}
+        onClose={() => setGeneratedCodes(null)}
+        title="Códigos de recuperação"
+        subtitle="Guarde em local seguro — não serão exibidos novamente"
+        size="md"
+        footer={(
+          <>
+            <Button variant="ghost" onClick={() => setGeneratedCodes(null)}>Fechar</Button>
+            <Button icon={Copy} onClick={async () => {
+              const ok = await copyText((generatedCodes || []).join('\n'));
+              toast(ok ? 'Códigos copiados.' : 'Não foi possível copiar.', ok ? 'success' : 'error');
+            }}>Copiar códigos</Button>
+          </>
+        )}
+      >
+        <div className="token-reveal">
+          <div className="inline-note">
+            <ShieldCheck size={17} />
+            <span>Anote ou imprima. Cada código serve uma única vez para recuperar sua senha.</span>
+          </div>
+          <div className="recovery-code-grid">
+            {(generatedCodes || []).map((code) => <code key={code}>{code}</code>)}
+          </div>
         </div>
       </Modal>
     </div>

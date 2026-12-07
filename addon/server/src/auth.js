@@ -126,11 +126,18 @@ function getSessionToken(req) {
 function loadUserById(id) {
   return get(
     `SELECT id, name, email, avatar_color AS avatarColor, session_version AS sessionVersion,
-            created_at AS createdAt
+            must_change_password AS mustChangePassword, created_at AS createdAt
      FROM users WHERE id = ?`,
     [id]
   );
 }
+
+// Rotas permitidas quando o usuário está obrigado a trocar a senha.
+const PASSWORD_CHANGE_ALLOWED = [
+  '/api/auth/password',
+  '/api/auth/logout',
+  '/api/auth/me'
+];
 
 function requireAuth(req, res, next) {
   const token = getSessionToken(req);
@@ -145,6 +152,16 @@ function requireAuth(req, res, next) {
   // Sessões emitidas antes de uma troca de senha (v anterior) são revogadas.
   if ((session.v || 0) !== (user.sessionVersion || 0)) {
     return res.status(401).json({ error: 'Sessão expirada. Entre novamente.' });
+  }
+  // Senha temporária (redefinição pelo administrador/CLI): só permite trocá-la.
+  if (user.mustChangePassword) {
+    const pathOnly = (req.originalUrl || '').split('?')[0];
+    if (!PASSWORD_CHANGE_ALLOWED.includes(pathOnly)) {
+      return res.status(409).json({
+        error: 'Defina uma nova senha para continuar.',
+        mustChangePassword: true
+      });
+    }
   }
   req.user = user;
   req.sessionToken = token;

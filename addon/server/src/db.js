@@ -20,7 +20,7 @@ db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA foreign_keys = ON;');
 db.exec('PRAGMA busy_timeout = 5000;');
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
@@ -193,12 +193,25 @@ db.exec(`
     last_used_at TEXT,
     created_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS recovery_codes (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    used_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_recovery_codes_user ON recovery_codes(user_id);
 `);
 
 // Migração v2: contador de sessão para revogação após troca de senha.
 const userColumns = db.prepare('PRAGMA table_info(users)').all();
 if (!userColumns.some((column) => column.name === 'session_version')) {
   db.exec('ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0');
+}
+// Migração v3: exige troca de senha (ex.: após redefinição pelo administrador).
+if (!userColumns.some((column) => column.name === 'must_change_password')) {
+  db.exec('ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0');
 }
 
 const version = db.prepare('PRAGMA user_version').get().user_version;

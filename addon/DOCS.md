@@ -25,6 +25,21 @@ Controle financeiro completo para a sua casa: múltiplos usuários, despesas pes
 - **Tema claro/escuro**, layout responsivo e exportação **CSV**.
 - **API pública** para sensores REST do Home Assistant.
 
+## Recuperação de senha
+
+Três caminhos, todos locais (sem depender de e-mail):
+
+1. **Códigos de recuperação** — em **Configurações → Perfil**, gere 8 códigos de uso único (`XXXX-XXXX`) e guarde em local seguro. Na tela de login, use **Esqueci minha senha** com e-mail + código + nova senha. Cada código serve uma vez.
+2. **Redefinição pelo administrador** — em **Configurações → Espaço e membros**, o administrador gera uma senha temporária para um membro; a troca é obrigatória no próximo login.
+3. **Reset via CLI** (última instância, para o administrador):
+
+   ```bash
+   docker ps --filter name=controle_financeiro
+   docker exec -e DATA_DIR=/data <NOME_DO_CONTAINER> node /app/server/src/cli.js reset-password voce@email.com
+   ```
+
+   O comando imprime uma senha temporária e revoga as sessões antigas. O `-e DATA_DIR=/data` é obrigatório.
+
 ## Opções
 
 | Opção | Padrão | Descrição |

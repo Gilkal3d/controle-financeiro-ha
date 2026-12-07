@@ -18,6 +18,7 @@ Um sistema moderno (React + Node.js + SQLite) pensado para rodar inteiramente na
 - **Relatórios**: evolução de 12 meses, despesas por categoria, receitas × despesas, saldo, economia — com alternância entre *Minha parte* e *Espaço inteiro*.
 - **Contas e carteiras**: saldo atual calculado, contas bancárias e cartões.
 - **Tema claro/escuro**, layout responsivo (sidebar no desktop, barra inferior no celular) e exportação **CSV**.
+- **Recuperação de senha**: códigos de uso único, redefinição pelo administrador do espaço e reset via CLI.
 - **API pública para o Home Assistant**: tokens para sensores REST (saldo do mês, faturas pendentes etc.).
 - **Saúde do add-on**: `GET /api/health` usado pelo watchdog.
 
@@ -47,6 +48,21 @@ Um sistema moderno (React + Node.js + SQLite) pensado para rodar inteiramente na
 ### Dados de demonstração
 
 Na tela de login, se o botão **Explorar com dados de demonstração** estiver visível, ele cria uma conta de teste com dados de exemplo. Esse botão só aparece quando a opção **Permitir dados de demonstração** está ativa (aba *Configurações* do add-on).
+
+### Recuperação de senha
+
+Esqueceu a senha? Existem três caminhos, todos locais (sem depender de e-mail/SMTP):
+
+1. **Códigos de recuperação** — em **Configurações → Perfil → Códigos de recuperação**, gere 8 códigos de uso único no formato `XXXX-XXXX` e guarde em local seguro (impresso ou gestor de senhas). Na tela de login, clique em **Esqueci minha senha** e informe e-mail + um código + nova senha. Cada código serve uma vez, e a recuperação encerra todas as sessões abertas.
+2. **Redefinição pelo administrador** — em **Configurações → Espaço e membros**, o administrador gera uma **senha temporária** para um membro (ícone de chave na linha do membro). O membro é obrigado a trocá-la no próximo login e as sessões abertas são encerradas.
+3. **Reset via linha de comando** — última instância, para o próprio administrador (requer terminal/SSH no Home Assistant):
+
+   ```bash
+   docker ps --filter name=controle_financeiro   # veja o nome do container
+   docker exec -e DATA_DIR=/data <NOME_DO_CONTAINER> node /app/server/src/cli.js reset-password voce@email.com
+   ```
+
+   O comando imprime uma senha temporária; a troca é exigida no próximo login e todas as sessões antigas são revogadas. O `-e DATA_DIR=/data` é obrigatório — sem ele o comando abriria outro banco.
 
 ---
 

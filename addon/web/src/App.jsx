@@ -2,6 +2,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { UiProvider } from './context/UiContext';
 import { Shell, Toasts } from './components/Shell';
 import { TransactionModal } from './components/TransactionModal';
+import { ChangePasswordGate } from './components/ChangePasswordGate';
 import { Logo, Spinner } from './components/ui';
 import { useHashRoute } from './hooks/useHashRoute';
 import AuthPage from './pages/AuthPage';
@@ -45,6 +46,7 @@ function RoutedApp() {
 
   if (boot) return <Splash />;
   if (!user) return <AuthPage />;
+  if (user.mustChangePassword) return <ChangePasswordGate />;
 
   const Page = PAGES[route] || DashboardPage;
 

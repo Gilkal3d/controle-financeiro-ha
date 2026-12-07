@@ -2,8 +2,8 @@
 
 const express = require('express');
 const crypto = require('node:crypto');
-const { get, run, transaction } = require('../db');
-const { uid, todayISO, normalizeEmail, isHexColor } = require('../utils');
+const { all, get, run, transaction } = require('../db');
+const { uid, todayISO, normalizeEmail, isHexColor, generateRecoveryCodes } = require('../utils');
 const {
   hashPassword,
   verifyPassword,
@@ -57,6 +57,9 @@ function publicUser(user) {
     name: user.name,
     email: user.email,
     avatarColor: user.avatarColor || user.avatar_color,
+    mustChangePassword: Boolean(
+      user.mustChangePassword ?? user.must_change_password
+    ),
     createdAt: user.createdAt || user.created_at
   };
 }
@@ -176,6 +179,7 @@ router.put('/profile', requireAuth, asyncRoute(async (req, res) => {
 }));
 
 router.post('/password', requireAuth, asyncRoute(async (req, res) => {
+  rateLimit(req);
   const currentPassword = String(req.body?.currentPassword || '');
   const newPassword = String(req.body?.newPassword || '');
   if (newPassword.length < 8) fail(400, 'A nova senha precisa ter pelo menos 8 caracteres.');
@@ -184,7 +188,7 @@ router.post('/password', requireAuth, asyncRoute(async (req, res) => {
     fail(400, 'Senha atual incorreta.');
   }
   run(
-    'UPDATE users SET password_hash = ?, session_version = session_version + 1, updated_at = ? WHERE id = ?',
+    'UPDATE users SET password_hash = ?, session_version = session_version + 1, must_change_password = 0, updated_at = ? WHERE id = ?',
     [hashPassword(newPassword), new Date().toISOString(), req.user.id]
   );
   // Revoga todas as outras sessões e emite um cookie novo para a sessão atual.
@@ -227,6 +231,81 @@ router.post('/demo', asyncRoute(async (req, res) => {
   });
   setSessionCookie(res, signSession(user.id));
   res.json({ user: publicUser(user), households: loadHouseholdsForUser(user.id) });
+}));
+
+// ---------- Recuperação de senha ----------
+
+router.get('/recovery-codes', requireAuth, (req, res) => {
+  const row = get(
+    'SELECT COUNT(*) AS total FROM recovery_codes WHERE user_id = ? AND used_at IS NULL',
+    [req.user.id]
+  );
+  res.json({ count: row.total });
+});
+
+// Gera (ou regenera) os 8 códigos de uso único. Exige a senha atual e
+// responde com os códigos apenas uma vez.
+router.post('/recovery-codes', requireAuth, asyncRoute(async (req, res) => {
+  rateLimit(req);
+  const currentPassword = String(req.body?.currentPassword || '');
+  const user = get('SELECT * FROM users WHERE id = ?', [req.user.id]);
+  if (!verifyPassword(currentPassword, user.password_hash)) {
+    fail(400, 'Senha atual incorreta.');
+  }
+  const codes = generateRecoveryCodes();
+  const now = new Date().toISOString();
+  transaction(() => {
+    run('DELETE FROM recovery_codes WHERE user_id = ?', [req.user.id]);
+    for (const code of codes) {
+      run(
+        'INSERT INTO recovery_codes (id, user_id, code_hash, created_at) VALUES (?, ?, ?, ?)',
+        [uid('rcv_'), req.user.id, hashPassword(code), now]
+      );
+    }
+  });
+  res.json({ codes, warning: 'Salve estes códigos agora. Eles não serão exibidos novamente.' });
+}));
+
+// Recuperação pública: e-mail + código de uso único + nova senha.
+// Rate limit por IP+e-mail e resposta genérica (não revela se existe conta/código válido).
+router.post('/recover', asyncRoute(async (req, res) => {
+  rateLimit(req);
+  const email = normalizeEmail(req.body?.email);
+  const code = String(req.body?.code || '').trim().toUpperCase();
+  const newPassword = String(req.body?.newPassword || '');
+  if (newPassword.length < 8) {
+    fail(400, 'A nova senha precisa ter pelo menos 8 caracteres.');
+  }
+  const generic = () => fail(400, 'Não foi possível recuperar a senha. Verifique o e-mail e o código.');
+
+  const user = get('SELECT * FROM users WHERE email = ?', [email]);
+  if (!user) {
+    // Executa um verify fictício para igualar o tempo de resposta.
+    verifyPassword(code || 'x', DUMMY_HASH);
+    return generic();
+  }
+  const rows = all(
+    'SELECT * FROM recovery_codes WHERE user_id = ? AND used_at IS NULL',
+    [user.id]
+  );
+  if (!rows.length) verifyPassword(code || 'x', DUMMY_HASH);
+  const matched = rows.find((row) => code && verifyPassword(code, row.code_hash));
+  if (!matched) return generic();
+
+  const now = new Date().toISOString();
+  transaction(() => {
+    run('UPDATE recovery_codes SET used_at = ? WHERE id = ?', [now, matched.id]);
+    run(
+      'UPDATE users SET password_hash = ?, session_version = session_version + 1, must_change_password = 0, updated_at = ? WHERE id = ?',
+      [hashPassword(newPassword), now, user.id]
+    );
+  });
+  // Revoga todas as sessões antigas e autentica com a nova senha.
+  setSessionCookie(res, signSession(user.id));
+  res.json({
+    user: publicUser(get('SELECT * FROM users WHERE id = ?', [user.id])),
+    households: loadHouseholdsForUser(user.id)
+  });
 }));
 
 module.exports = router;

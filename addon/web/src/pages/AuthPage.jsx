@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 import { cn } from '../lib/format';
 import { Button, Field, IconButton, Input, Logo, Segmented, Toggle } from '../components/ui';
 import {
-  ArrowRight, ChartPie, Check, CreditCard, Eye, EyeOff, Moon, Repeat,
+  ArrowRight, ChartPie, Check, ChevronLeft, CreditCard, Eye, EyeOff, Moon, Repeat,
   ShieldCheck, Sparkles, Sun, Users
 } from '../components/icons';
 
@@ -17,7 +17,7 @@ const FEATURES = [
 ];
 
 export default function AuthPage() {
-  const { login, register, refreshSession } = useAuth();
+  const { login, register, recover, refreshSession } = useAuth();
   const { theme, toggle } = useTheme();
   const [mode, setMode] = useState('login');
   const [showPassword, setShowPassword] = useState(false);
@@ -26,6 +26,7 @@ export default function AuthPage() {
   const [demoLoading, setDemoLoading] = useState(false);
   const [error, setError] = useState('');
   const [loginForm, setLoginForm] = useState({ email: '', password: '' });
+  const [recoverForm, setRecoverForm] = useState({ email: '', code: '', newPassword: '' });
   const [registerForm, setRegisterForm] = useState({
     name: '',
     email: '',
@@ -37,6 +38,7 @@ export default function AuthPage() {
 
   const setLogin = (key, value) => setLoginForm((prev) => ({ ...prev, [key]: value }));
   const setRegister = (key, value) => setRegisterForm((prev) => ({ ...prev, [key]: value }));
+  const setRecover = (key, value) => setRecoverForm((prev) => ({ ...prev, [key]: value }));
 
   const changeMode = (next) => {
     setMode(next);
@@ -51,6 +53,15 @@ export default function AuthPage() {
     try {
       if (mode === 'login') {
         await login(loginForm.email.trim(), loginForm.password);
+      } else if (mode === 'recover') {
+        if (recoverForm.newPassword.length < 8) {
+          throw new Error('A nova senha precisa ter pelo menos 8 caracteres.');
+        }
+        await recover({
+          email: recoverForm.email.trim(),
+          code: recoverForm.code.trim().toUpperCase(),
+          newPassword: recoverForm.newPassword
+        });
       } else {
         await register({
           name: registerForm.name.trim(),
@@ -150,22 +161,32 @@ export default function AuthPage() {
             <Logo size={36} />
           </div>
 
-          <Segmented
-            fullWidth
-            value={mode}
-            onChange={changeMode}
-            options={[
-              { value: 'login', label: 'Entrar' },
-              { value: 'register', label: 'Criar conta' }
-            ]}
-          />
+          {mode === 'recover' ? (
+            <button type="button" className="auth-back" onClick={() => changeMode('login')}>
+              <ChevronLeft size={16} /> Voltar para o login
+            </button>
+          ) : (
+            <Segmented
+              fullWidth
+              value={mode}
+              onChange={changeMode}
+              options={[
+                { value: 'login', label: 'Entrar' },
+                { value: 'register', label: 'Criar conta' }
+              ]}
+            />
+          )}
 
           <div className="auth-heading">
-            <h2>{mode === 'login' ? 'Bem-vindo de volta' : 'Vamos começar'}</h2>
+            <h2>
+              {mode === 'login' && 'Bem-vindo de volta'}
+              {mode === 'register' && 'Vamos começar'}
+              {mode === 'recover' && 'Recuperar senha'}
+            </h2>
             <p>
-              {mode === 'login'
-                ? 'Entre para continuar de onde parou.'
-                : 'Crie sua conta e organize suas finanças em poucos minutos.'}
+              {mode === 'login' && 'Entre para continuar de onde parou.'}
+              {mode === 'register' && 'Crie sua conta e organize suas finanças em poucos minutos.'}
+              {mode === 'recover' && 'Use um dos seus códigos de recuperação para criar uma nova senha.'}
             </p>
           </div>
 
@@ -184,22 +205,42 @@ export default function AuthPage() {
             <Field label="E-mail">
               <Input
                 type="email"
-                value={mode === 'login' ? loginForm.email : registerForm.email}
-                onChange={(event) => (mode === 'login' ? setLogin('email', event.target.value) : setRegister('email', event.target.value))}
+                value={mode === 'login' ? loginForm.email : mode === 'recover' ? recoverForm.email : registerForm.email}
+                onChange={(event) => {
+                  if (mode === 'login') setLogin('email', event.target.value);
+                  else if (mode === 'recover') setRecover('email', event.target.value);
+                  else setRegister('email', event.target.value);
+                }}
                 placeholder="voce@email.com"
                 autoComplete="email"
               />
             </Field>
 
+            {mode === 'recover' && (
+              <Field label="Código de recuperação" hint="Um dos códigos gerados na sua conta. Cada código serve uma vez.">
+                <Input
+                  value={recoverForm.code}
+                  onChange={(event) => setRecover('code', event.target.value.toUpperCase())}
+                  placeholder="Ex.: K7M2-9QX4"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </Field>
+            )}
+
             <Field
-              label="Senha"
-              hint={mode === 'register' ? 'Use pelo menos 8 caracteres.' : undefined}
+              label={mode === 'recover' ? 'Nova senha' : 'Senha'}
+              hint={mode === 'register' || mode === 'recover' ? 'Use pelo menos 8 caracteres.' : undefined}
             >
               <div className="password-field">
                 <Input
                   type={showPassword ? 'text' : 'password'}
-                  value={mode === 'login' ? loginForm.password : registerForm.password}
-                  onChange={(event) => (mode === 'login' ? setLogin('password', event.target.value) : setRegister('password', event.target.value))}
+                  value={mode === 'login' ? loginForm.password : mode === 'recover' ? recoverForm.newPassword : registerForm.password}
+                  onChange={(event) => {
+                    if (mode === 'login') setLogin('password', event.target.value);
+                    else if (mode === 'recover') setRecover('newPassword', event.target.value);
+                    else setRegister('password', event.target.value);
+                  }}
                   placeholder="••••••••"
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 />
@@ -272,8 +313,16 @@ export default function AuthPage() {
             {error && <div className="form-error">{error}</div>}
 
             <Button type="submit" size="lg" loading={loading} iconRight={ArrowRight} className="auth-submit">
-              {mode === 'login' ? 'Entrar no Fluxo' : 'Criar minha conta'}
+              {mode === 'login' && 'Entrar no Fluxo'}
+              {mode === 'register' && 'Criar minha conta'}
+              {mode === 'recover' && 'Criar nova senha'}
             </Button>
+
+            {mode === 'login' && (
+              <button type="button" className="auth-forgot" onClick={() => changeMode('recover')}>
+                Esqueci minha senha
+              </button>
+            )}
           </form>
 
           {isDev && (

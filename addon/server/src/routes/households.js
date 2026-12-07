@@ -2,8 +2,9 @@
 
 const express = require('express');
 const { all, get, run, transaction } = require('../db');
-const { uid } = require('../utils');
+const { uid, generateTemporaryPassword } = require('../utils');
 const { asyncRoute, fail, generateInviteCode, getMembers, isMember } = require('../helpers');
+const { hashPassword } = require('../auth');
 const { seedDefaults, seedDemo } = require('../seed');
 
 const router = express.Router();
@@ -69,6 +70,30 @@ router.delete('/current/members/:userId', requireHousehold, (req, res) => {
   run('DELETE FROM memberships WHERE household_id = ? AND user_id = ?', [req.householdId, target]);
   res.json({ ok: true });
 });
+
+// O administrador gera uma senha temporária para um membro: as sessões do
+// membro são revogadas e ele é obrigado a definir uma nova senha no login.
+router.post('/current/members/:userId/reset-password', requireHousehold, asyncRoute(async (req, res) => {
+  if (req.membership.role !== 'owner') {
+    fail(403, 'Apenas o administrador pode redefinir senhas.');
+  }
+  const target = req.params.userId;
+  if (target === req.user.id) {
+    fail(400, 'Para a sua conta, use a recuperação de senha com códigos.');
+  }
+  if (!isMember(req.householdId, target)) fail(404, 'Membro não encontrado.');
+  const temporaryPassword = generateTemporaryPassword();
+  run(
+    `UPDATE users SET password_hash = ?, session_version = session_version + 1,
+       must_change_password = 1, updated_at = ?
+     WHERE id = ?`,
+    [hashPassword(temporaryPassword), new Date().toISOString(), target]
+  );
+  res.json({
+    temporaryPassword,
+    warning: 'Entregue esta senha ao membro. Ela será exibida apenas uma vez e ele deverá trocá-la no próximo login.'
+  });
+}));
 
 router.post('/current/demo', requireHousehold, asyncRoute(async (req, res) => {
   if (req.membership.role !== 'owner') fail(403, 'Apenas o administrador pode carregar dados de demonstração.');

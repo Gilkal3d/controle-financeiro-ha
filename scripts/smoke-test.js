@@ -3,7 +3,11 @@
 /**
  * Teste de ponta a ponta da API (multiusuário + despesa compartilhada).
  * Uso: BASE=http://localhost:3100 ALLOW_DEMO=1 node scripts/smoke-test.js
+ * Com DATA_DIR definido, também testa o CLI reset-password no mesmo banco.
  */
+
+const { execFileSync } = require('node:child_process');
+const path = require('node:path');
 
 const BASE = process.env.BASE || 'http://localhost:3100';
 
@@ -289,6 +293,115 @@ function assert(cond, msg) {
   assert(oldSession.status === 401, `sessão antiga revogada após troca de senha (recebeu ${oldSession.status})`);
   const newSession = await rawReq('GET', '/api/auth/me', undefined, { Cookie: u1.cookieHeader() });
   assert(newSession.ok, 'nova sessão emitida na troca de senha continua válida');
+
+  // ---------- Recuperação de senha (combo: códigos + admin + CLI) ----------
+
+  // 10) Geração de códigos de recuperação
+  const codesRes = await u1.req('POST', '/api/auth/recovery-codes', { currentPassword: 'senhaNova123' });
+  assert(
+    Array.isArray(codesRes.codes) && codesRes.codes.length === 8,
+    `8 códigos de recuperação gerados (recebidos: ${codesRes.codes?.length})`
+  );
+  assert(
+    codesRes.codes.every((c) => /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(c)),
+    'códigos no formato XXXX-XXXX sem caracteres ambíguos (0/O, 1/I/L)'
+  );
+  const countRes = await u1.req('GET', '/api/auth/recovery-codes');
+  assert(countRes.count === 8, `contagem de códigos disponíveis = 8 (recebido: ${countRes.count})`);
+  const wrongPw = await rawReq('POST', '/api/auth/recovery-codes', { currentPassword: 'senha-errada' }, { Cookie: u1.cookieHeader() });
+  assert(wrongPw.status === 400, `gerar códigos exige a senha atual (recebeu ${wrongPw.status})`);
+
+  // 11) Recuperação pública com código de uso único
+  const beforeRecover = u1.cookieHeader();
+  const recovered = await u1.req('POST', '/api/auth/recover', {
+    email: demo.user.email,
+    code: codesRes.codes[0],
+    newPassword: 'senhaRecupera1'
+  });
+  assert(recovered.user?.id === demo.user.id, 'código válido recupera a conta e autentica');
+  const revoked = await rawReq('GET', '/api/auth/me', undefined, { Cookie: beforeRecover });
+  assert(revoked.status === 401, `sessão antiga revogada após a recuperação (recebeu ${revoked.status})`);
+  const reuse = await rawReq('POST', '/api/auth/recover', {
+    email: demo.user.email,
+    code: codesRes.codes[0],
+    newPassword: 'senhaRecupera1'
+  });
+  assert(reuse.status === 400, `código já usado é recusado (recebeu ${reuse.status})`);
+  const badCode = await rawReq('POST', '/api/auth/recover', {
+    email: demo.user.email,
+    code: 'AAAA-AAAA',
+    newPassword: 'senhaRecupera1'
+  });
+  assert(badCode.status === 400, `código inválido é recusado (recebeu ${badCode.status})`);
+  assert(
+    badCode.data?.error === reuse.data?.error,
+    'resposta genérica: não distingue código inválido de já usado'
+  );
+  const countAfter = await u1.req('GET', '/api/auth/recovery-codes');
+  assert(countAfter.count === 7, `código consumido no uso (restam ${countAfter.count})`);
+  const oldLogin = await rawReq('POST', '/api/auth/login', { email: demo.user.email, password: 'senhaNova123' });
+  assert(oldLogin.status === 401, `senha antiga não funciona após a recuperação (recebeu ${oldLogin.status})`);
+  const newLogin = await rawReq('POST', '/api/auth/login', { email: demo.user.email, password: 'senhaRecupera1' });
+  assert(newLogin.ok, 'nova senha definida na recuperação permite login');
+
+  // 12) Redefinição de senha pelo administrador do espaço
+  const resetRes = await u1.req(
+    'POST',
+    `/api/households/current/members/${joined.user.id}/reset-password`,
+    {},
+    hh
+  );
+  assert(
+    typeof resetRes.temporaryPassword === 'string' && resetRes.temporaryPassword.length >= 12,
+    'administrador gera senha temporária para o membro'
+  );
+  const u2Old = await rawReq('GET', '/api/transactions?limit=5', undefined, { Cookie: u2.cookieHeader(), ...hh });
+  assert(u2Old.status === 401, `sessões do membro revogadas pelo reset (recebeu ${u2Old.status})`);
+  const tempLogin = await u2.req('POST', '/api/auth/login', {
+    email: joined.user.email,
+    password: resetRes.temporaryPassword
+  });
+  assert(tempLogin.user?.mustChangePassword === true, 'login com senha temporária sinaliza troca obrigatória');
+  const gated = await rawReq('GET', '/api/transactions?limit=5', undefined, { Cookie: u2.cookieHeader(), ...hh });
+  assert(
+    gated.status === 409 && gated.data?.mustChangePassword === true,
+    `rota normal bloqueada até trocar a senha (recebeu ${gated.status})`
+  );
+  const meAllowed = await rawReq('GET', '/api/auth/me', undefined, { Cookie: u2.cookieHeader() });
+  assert(meAllowed.ok, '/auth/me continua acessível para permitir a troca');
+  const change2 = await u2.req('POST', '/api/auth/password', {
+    currentPassword: resetRes.temporaryPassword,
+    newPassword: 'senhaMembru123'
+  });
+  assert(change2.ok === true, 'membro troca a senha temporária pela definitiva');
+  const afterChange = await u2.req('GET', '/api/transactions?limit=5', undefined, hh);
+  assert(Array.isArray(afterChange.transactions), 'após a troca, o membro acessa as rotas normalmente');
+  const tempAgain = await rawReq('POST', '/api/auth/login', {
+    email: joined.user.email,
+    password: resetRes.temporaryPassword
+  });
+  assert(tempAgain.status === 401, `senha temporária não vale mais após a troca (recebeu ${tempAgain.status})`);
+
+  // 13) CLI de reset (roda apenas com DATA_DIR apontando para o banco do servidor)
+  if (process.env.DATA_DIR) {
+    const cliOut = execFileSync(
+      process.execPath,
+      [path.join(__dirname, '..', 'addon', 'server', 'src', 'cli.js'), 'reset-password', joined.user.email],
+      { env: process.env, encoding: 'utf8' }
+    );
+    assert(cliOut.includes('Nova senha:'), 'CLI reset-password imprime a senha temporária');
+    const temp = (cliOut.match(/Nova senha:\s*(\S+)/) || [])[1];
+    assert(temp && temp.length >= 8, 'senha temporária do CLI tem tamanho válido');
+    const cliLogin = await u2.req('POST', '/api/auth/login', { email: joined.user.email, password: temp });
+    assert(cliLogin.user?.mustChangePassword === true, 'login com senha do CLI exige troca');
+    const cliChange = await u2.req('POST', '/api/auth/password', {
+      currentPassword: temp,
+      newPassword: 'senhaMembru123'
+    });
+    assert(cliChange.ok === true, 'membro define senha definitiva após reset do CLI');
+  } else {
+    console.log('  -- teste do CLI pulado (DATA_DIR não definido)');
+  }
 
   console.log('\nTodos os testes passaram.');
 })().catch((err) => {

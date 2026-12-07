@@ -64,6 +64,13 @@ export function AuthProvider({ children }) {
     return data;
   }, [applySession]);
 
+  // Recuperação de senha com código de uso único (gera sessão nova).
+  const recover = useCallback(async ({ email, code, newPassword }) => {
+    const data = await api.post('/auth/recover', { email, code, newPassword });
+    applySession(data);
+    return data;
+  }, [applySession]);
+
   const logout = useCallback(async () => {
     try { await api.post('/auth/logout'); } catch { /* ignore */ }
     setUser(null);
@@ -102,11 +109,12 @@ export function AuthProvider({ children }) {
     isOwner: activeHousehold?.role === 'owner',
     login,
     register,
+    recover,
     logout,
     refreshSession,
     switchHousehold,
     setUser: setUserLocal
-  }), [boot, user, households, activeHousehold, login, register, logout, refreshSession, switchHousehold, setUserLocal]);
+  }), [boot, user, households, activeHousehold, login, register, recover, logout, refreshSession, switchHousehold, setUserLocal]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

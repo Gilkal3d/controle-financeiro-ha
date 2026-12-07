@@ -166,6 +166,33 @@ function isHexColor(value) {
   return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(String(value || ''));
 }
 
+// Alfabeto sem caracteres ambíguos (0/O, 1/I/L) para códigos digitáveis.
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const PASSWORD_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+
+function randomChars(length, alphabet = CODE_ALPHABET) {
+  let out = '';
+  for (let i = 0; i < length; i += 1) {
+    out += alphabet[crypto.randomInt(alphabet.length)];
+  }
+  return out;
+}
+
+// 8 códigos de uso único no formato XXXX-XXXX (para recuperação de senha).
+function generateRecoveryCodes(count = 8) {
+  const codes = [];
+  for (let i = 0; i < count; i += 1) {
+    const raw = randomChars(8);
+    codes.push(`${raw.slice(0, 4)}-${raw.slice(4)}`);
+  }
+  return codes;
+}
+
+// Senha temporária gerada pelo administrador/CLI (14 caracteres).
+function generateTemporaryPassword() {
+  return randomChars(14, PASSWORD_ALPHABET);
+}
+
 module.exports = {
   MONTHS_PT,
   uid,
@@ -188,5 +215,7 @@ module.exports = {
   toCSV,
   parseBoolean,
   normalizeEmail,
-  isHexColor
+  isHexColor,
+  generateRecoveryCodes,
+  generateTemporaryPassword
 };
