@@ -93,6 +93,9 @@ function parseParticipantIds(input) {
  * Cria as divisões de um lançamento. Retorna a lista normalizada.
  * - personal: 100% para quem pagou
  * - shared: divisão igual ou valores personalizados
+ *
+ * Em 'shared' todo participante recebe uma linha: quem não divide fica com
+ * valor 0 — assim vê o lançamento no espaço, mas não deve nada.
  */
 function createShares(transactionId, amount, visibility, payerId, participantIds, customShares) {
   let shares;
@@ -106,7 +109,7 @@ function createShares(transactionId, amount, visibility, payerId, participantIds
     } else if (Array.isArray(customShares) && customShares.length) {
       const normalized = customShares
         .map((s) => ({ userId: s.userId, amount: round2(Number(s.amount)) }))
-        .filter((s) => s.userId && s.amount > 0);
+        .filter((s) => s.userId && Number.isFinite(s.amount) && s.amount >= 0);
       const total = round2(normalized.reduce((sum, s) => sum + s.amount, 0));
       if (Math.abs(total - round2(amount)) > 0.011) {
         fail(400, 'A soma das divisões precisa ser igual ao valor do lançamento.');
@@ -124,6 +127,13 @@ function createShares(transactionId, amount, visibility, payerId, participantIds
       shares = normalized;
     } else {
       shares = splitEqual(amount, ids);
+    }
+
+    // Participante sem valor definido divide zero, mas continua vendo o
+    // lançamento (a lista é filtrada por transaction_shares).
+    const defined = new Set(shares.map((s) => s.userId));
+    for (const id of ids) {
+      if (!defined.has(id)) shares.push({ userId: id, amount: 0 });
     }
   }
 

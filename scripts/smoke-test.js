@@ -129,6 +129,44 @@ function assert(cond, msg) {
     'usuário 2 deve R$ 60 no acerto'
   );
 
+  // ---------- Escopo "espaço inteiro" sem divisão ----------
+  // Mesmo pagando sozinho, o lançamento aparece para todo o espaço, mas não
+  // gera dívida para ninguém.
+  const onlyPayer = await u1.req('POST', '/api/transactions', {
+    type: 'expense',
+    description: 'Mercado da família',
+    amount: 300,
+    date: '2026-12-06',
+    accountId: account.id,
+    visibility: 'shared',
+    participantIds: [demo.user.id, joined.user.id],
+    shares: [{ userId: demo.user.id, amount: 300 }],
+    status: 'paid'
+  }, hh);
+  const onlyPayerTx = (onlyPayer.transactions || [])[0];
+  assert(onlyPayerTx?.visibility === 'shared', 'lançamento do espaço criado sem divisão');
+
+  const list3 = await u2.req('GET', '/api/transactions?limit=200', undefined, hh);
+  const spaceTx = (list3.transactions || []).find((t) => t.description === 'Mercado da família');
+  assert(spaceTx, 'usuário 2 vê o lançamento do espaço inteiro');
+  const shareOf2 = spaceTx?.shares?.find((s) => s.userId === joined.user.id);
+  assert(shareOf2 && Number(shareOf2.amount) === 0, 'parte de quem não divide é R$ 0,00');
+  const shareOf1 = spaceTx?.shares?.find((s) => s.userId === demo.user.id);
+  assert(shareOf1 && Number(shareOf1.amount) === 300, 'quem paga assume o valor inteiro');
+
+  const spaceList = await u1.req('GET', '/api/transactions?shared=1&limit=200', undefined, hh);
+  assert(
+    (spaceList.transactions || []).some((t) => t.description === 'Mercado da família'),
+    'filtro "espaço inteiro" encontra o lançamento'
+  );
+
+  const dashAfter = await u1.req('GET', '/api/reports/dashboard?month=2026-12&scope=space', undefined, hh);
+  const owedAfter = dashAfter.shared?.summary ?? dashAfter.shared ?? {};
+  assert(
+    Number(owedAfter.owedToMe ?? 0) === 60 || Number(owedAfter.net ?? 0) === 60,
+    'lançamento sem divisão não cria dívida nova no acerto'
+  );
+
   // ---------- Regressões das correções de segurança ----------
 
   // Requisição que NÃO lança erro (para testes que esperam 4xx)

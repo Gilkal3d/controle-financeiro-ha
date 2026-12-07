@@ -13,7 +13,7 @@ Controle financeiro completo para a sua casa: múltiplos usuários, despesas pes
 1. Escolha **Criar conta** — a primeira pessoa cria o **espaço financeiro** da casa.
 2. Em **Configurações** copie o **código de convite**.
 3. A segunda pessoa acessa **Criar conta** e informa o código (ou entra depois pela opção de convite).
-4. Cada usuário vê apenas as **suas** despesas por padrão; despesas **compartilhadas** aparecem para todos e entram na página **Acertos** (quem deve quem).
+4. Cada usuário vê apenas os lançamentos **Só para mim** por padrão; os de **Espaço inteiro** aparecem para todos e entram na página **Acertos** (quem deve quem). Ao lançar, você escolhe a **Divisão**: **Sem divisão** (só você assume), **Igual** ou **Personalizada** — quem não divide fica com parte **R$ 0,00**.
 
 ## Funcionalidades
 

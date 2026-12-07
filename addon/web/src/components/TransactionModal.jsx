@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight, ArrowRight, CalendarDays, Check, CreditCard, Equal, Split,
-  Trash2, Users, Wallet, Info, CircleAlert
+  Trash2, Users, User, Wallet, Info, CircleAlert
 } from './icons';
 import { useAuth } from '../context/AuthContext';
 import { useUi } from '../context/UiContext';
@@ -38,15 +38,23 @@ function emptyForm(user) {
     payerUserId: user?.id || '',
     shared: false,
     participantIds: [],
-    splitMode: 'equal',
+    splitMode: 'none',
     shareValues: {}
   };
 }
 
 function formFromTransaction(tx, user, members) {
-  const participantIds = tx.shares?.map((s) => s.userId) || [user.id];
+  const shares = tx.shares || [];
   const shareValues = {};
-  for (const share of tx.shares || []) shareValues[share.userId] = String(share.amount);
+  for (const share of shares) shareValues[share.userId] = String(share.amount);
+  // Quem realmente divide o valor (quem tem parte > 0). Os demais membros
+  // têm parte 0: veem o lançamento no espaço, mas não devem nada.
+  const splitters = shares.filter((share) => Number(share.amount) > 0).map((share) => share.userId);
+  const amounts = splitters.map((id) => Number(shareValues[id]) || 0);
+  const isShared = tx.visibility === 'shared';
+  const splitMode = !isShared || splitters.length <= 1
+    ? 'none'
+    : amounts.every((value) => Math.abs(value - amounts[0]) < 0.005) ? 'equal' : 'custom';
   return {
     type: tx.type,
     description: tx.description,
@@ -60,9 +68,9 @@ function formFromTransaction(tx, user, members) {
     installments: tx.installmentTotal || 1,
     isFixed: Boolean(tx.isFixed),
     payerUserId: tx.payer?.id || user.id,
-    shared: tx.visibility === 'shared',
-    participantIds: participantIds.length ? participantIds : [user.id],
-    splitMode: 'equal',
+    shared: isShared,
+    participantIds: splitters.length ? splitters : [user.id],
+    splitMode,
     shareValues
   };
 }
@@ -114,19 +122,6 @@ export function TransactionModal() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editing?.id, accountsData, categoriesData, householdData]);
 
-  useEffect(() => {
-    if (!open || !form.shared) return;
-    setForm((prev) => {
-      const ids = prev.participantIds.length ? prev.participantIds : members.map((m) => m.id);
-      const withPayer = [...new Set([prev.payerUserId, ...ids])];
-      if (withPayer.length === prev.participantIds.length && withPayer.every((id) => prev.participantIds.includes(id))) {
-        return prev;
-      }
-      return { ...prev, participantIds: withPayer };
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.shared, form.payerUserId, members.length, open]);
-
   const kind = form.type === 'income' ? 'income' : 'expense';
   const visibleCategories = categories.filter((category) => category.kind === kind);
   const account = accounts.find((a) => a.id === form.accountId);
@@ -137,11 +132,25 @@ export function TransactionModal() {
   const amountNumber = Number(String(form.amount).replace(',', '.')) || 0;
   const installments = Math.max(1, Number(form.installments) || 1);
   const totalPurchase = amountNumber * installments;
-  const equalShare = participants.length ? amountNumber / participants.length : amountNumber;
   const invoiceHint = account?.type === 'credit_card'
     ? invoiceMonthFor(form.date || todayISO(), account.closingDay)
     : null;
   const isEditingInstallment = Boolean(editing?.installmentTotal);
+
+  // Divisão igual entre quem divide, com ajuste de centavos no primeiro.
+  const splitterIds = participants.map((participant) => participant.id);
+  const equalShares = useMemo(() => {
+    const map = {};
+    if (!splitterIds.length) return map;
+    const totalCents = Math.round(amountNumber * 100);
+    const base = Math.floor(totalCents / splitterIds.length);
+    const remainder = totalCents - base * splitterIds.length;
+    splitterIds.forEach((id, index) => {
+      map[id] = (base + (index === 0 ? remainder : 0)) / 100;
+    });
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [amountNumber, participants]);
 
   const set = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
 
@@ -157,16 +166,36 @@ export function TransactionModal() {
         next.categoryId = cat?.id || '';
         next.status = 'paid';
         next.shared = false;
+        next.splitMode = 'none';
         next.installments = 1;
       } else {
         next.categoryId = '';
         next.status = 'paid';
         next.shared = false;
+        next.splitMode = 'none';
         next.installments = 1;
         next.isFixed = false;
       }
       return next;
     });
+  };
+
+  // Escopo: "Só para mim" (pessoal) ou "Espaço inteiro" (todo mundo vê).
+  const changeScope = (value) => {
+    const shared = value === 'space';
+    setForm((prev) => ({
+      ...prev,
+      shared,
+      splitMode: shared ? 'none' : 'equal',
+      participantIds: shared
+        ? [...new Set([prev.payerUserId, ...members.map((member) => member.id)])]
+        : [prev.payerUserId]
+    }));
+  };
+
+  const changeSplitMode = (value) => {
+    if (value === 'custom') openCustomSplit();
+    else set('splitMode', value);
   };
 
   const changeAccount = (accountId) => {
@@ -207,9 +236,10 @@ export function TransactionModal() {
   const openCustomSplit = () => {
     setForm((prev) => {
       const values = { ...prev.shareValues };
-      const base = equalShare.toFixed(2);
       for (const participant of participants) {
-        if (!values[participant.id] || prev.splitMode !== 'custom') values[participant.id] = base;
+        if (!values[participant.id] || prev.splitMode !== 'custom') {
+          values[participant.id] = String(equalShares[participant.id] ?? 0);
+        }
       }
       return { ...prev, splitMode: 'custom', shareValues: values };
     });
@@ -248,14 +278,27 @@ export function TransactionModal() {
       isFixed: form.isFixed,
       payerUserId: form.payerUserId,
       visibility: form.shared ? 'shared' : 'personal',
-      participantIds: form.shared ? participants.map((p) => p.id) : [form.payerUserId],
+      participantIds: form.shared
+        ? (members.length ? members.map((member) => member.id) : [form.payerUserId])
+        : [form.payerUserId],
       installments: !editing && form.type === 'expense' ? installments : 1
     };
-    if (form.shared && form.splitMode === 'custom') {
-      payload.shares = participants.map((participant) => ({
-        userId: participant.id,
-        amount: Number(String(form.shareValues[participant.id] || '0').replace(',', '.')) || 0
-      }));
+    if (form.shared) {
+      // Quem divide recebe parte > 0; os demais membros do espaço ficam com
+      // parte 0 (veem o lançamento, mas não entram na divisão).
+      if (form.splitMode === 'custom') {
+        payload.shares = participants.map((participant) => ({
+          userId: participant.id,
+          amount: Number(String(form.shareValues[participant.id] || '0').replace(',', '.')) || 0
+        }));
+      } else if (form.splitMode === 'equal') {
+        payload.shares = participants.map((participant) => ({
+          userId: participant.id,
+          amount: equalShares[participant.id] || 0
+        }));
+      } else {
+        payload.shares = [{ userId: form.payerUserId, amount: amountNumber }];
+      }
     }
 
     setSaving(true);
@@ -446,21 +489,22 @@ export function TransactionModal() {
 
           {form.type !== 'transfer' && members.length > 1 && (
             <div className="share-box">
-              <Toggle
-                checked={form.shared}
-                onChange={(value) => {
-                  set('shared', value);
-                  if (value) {
-                    setForm((prev) => ({
-                      ...prev,
-                      shared: true,
-                      participantIds: [...new Set([prev.payerUserId, ...members.map((m) => m.id)])]
-                    }));
-                  }
-                }}
-                label="Compartilhar este lançamento"
-                description="Divida o valor com outras pessoas do espaço financeiro."
-              />
+              <Field
+                label="Onde este lançamento aparece"
+                hint={form.shared
+                  ? 'Todos os membros do espaço financeiro veem este lançamento — na lista de lançamentos e nos relatórios do espaço.'
+                  : 'Somente você vê este lançamento na sua parte.'}
+              >
+                <Segmented
+                  fullWidth
+                  value={form.shared ? 'space' : 'mine'}
+                  onChange={changeScope}
+                  options={[
+                    { value: 'mine', label: 'Só para mim', icon: User },
+                    { value: 'space', label: 'Espaço inteiro', icon: Users }
+                  ]}
+                />
+              </Field>
 
               {form.shared && (
                 <div className="share-content">
@@ -472,16 +516,17 @@ export function TransactionModal() {
                         ))}
                       </Select>
                     </Field>
-                    <Field label="Divisão">
+                    <Field
+                      label="Divisão"
+                      hint={form.splitMode === 'none' ? 'Você assume o valor.' : 'Escolha quem divide.'}
+                    >
                       <Segmented
                         size="sm"
                         fullWidth
                         value={form.splitMode}
-                        onChange={(value) => {
-                          if (value === 'custom') openCustomSplit();
-                          else set('splitMode', 'equal');
-                        }}
+                        onChange={changeSplitMode}
                         options={[
+                          { value: 'none', label: 'Sem divisão', icon: Wallet },
                           { value: 'equal', label: 'Igual', icon: Equal },
                           { value: 'custom', label: 'Personalizada', icon: Split }
                         ]}
@@ -489,59 +534,76 @@ export function TransactionModal() {
                     </Field>
                   </div>
 
-                  <div className="field">
-                    <span className="field-label">Dividir com</span>
-                    <div className="member-chips">
-                      {members.map((member) => {
-                        const selected = participants.some((p) => p.id === member.id);
-                        const isPayer = member.id === form.payerUserId;
-                        return (
-                          <button
-                            key={member.id}
-                            type="button"
-                            className={cn('member-chip', selected && 'is-selected', isPayer && 'is-payer')}
-                            onClick={() => toggleParticipant(member.id)}
-                            disabled={isPayer}
-                            title={isPayer ? 'Quem pagou sempre participa' : undefined}
-                          >
-                            <Avatar name={member.name} color={member.avatarColor} size={24} />
-                            <span>{member.name}</span>
-                            {isPayer && <small>pagou</small>}
-                            {selected && <Check size={14} />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="share-preview">
-                    {participants.map((participant) => (
-                      <div key={participant.id} className="share-line">
-                        <span className="share-person">
-                          <Avatar name={participant.name} color={participant.avatarColor} size={26} />
-                          <span>{participant.name}{participant.id === form.payerUserId ? ' · pagou' : ''}</span>
+                  {form.splitMode === 'none' ? (
+                    <div className="inline-note">
+                      <Info size={17} />
+                      <div>
+                        <strong>Só você assume o valor</strong>
+                        <span>
+                          Todo mundo no espaço vê este lançamento e ele conta nos relatórios do espaço,
+                          mas ninguém deve nada para ninguém.
                         </span>
-                        {form.splitMode === 'custom' ? (
-                          <div className="share-input">
-                            <span>R$</span>
-                            <input
-                              className="input input-sm"
-                              inputMode="decimal"
-                              value={form.shareValues[participant.id] ?? ''}
-                              onChange={(event) => updateShareValue(participant.id, event.target.value.replace(/[^0-9.,]/g, ''))}
-                            />
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <Field
+                        label="Dividir com"
+                        hint="Quem entra na divisão. Quem não estiver marcado apenas vê o lançamento (parte R$ 0,00)."
+                      >
+                        <div className="member-chips">
+                          {members.map((member) => {
+                            const selected = participants.some((p) => p.id === member.id);
+                            const isPayer = member.id === form.payerUserId;
+                            return (
+                              <button
+                                key={member.id}
+                                type="button"
+                                className={cn('member-chip', selected && 'is-selected', isPayer && 'is-payer')}
+                                onClick={() => toggleParticipant(member.id)}
+                                disabled={isPayer}
+                                title={isPayer ? 'Quem pagou sempre participa' : undefined}
+                              >
+                                <Avatar name={member.name} color={member.avatarColor} size={24} />
+                                <span>{member.name}</span>
+                                {isPayer && <small>pagou</small>}
+                                {selected && <Check size={14} />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </Field>
+
+                      <div className="share-preview">
+                        {participants.map((participant) => (
+                          <div key={participant.id} className="share-line">
+                            <span className="share-person">
+                              <Avatar name={participant.name} color={participant.avatarColor} size={26} />
+                              <span>{participant.name}{participant.id === form.payerUserId ? ' · pagou' : ''}</span>
+                            </span>
+                            {form.splitMode === 'custom' ? (
+                              <div className="share-input">
+                                <span>R$</span>
+                                <input
+                                  className="input input-sm"
+                                  inputMode="decimal"
+                                  value={form.shareValues[participant.id] ?? ''}
+                                  onChange={(event) => updateShareValue(participant.id, event.target.value.replace(/[^0-9.,]/g, ''))}
+                                />
+                              </div>
+                            ) : (
+                              <strong>{brl(equalShares[participant.id] ?? 0)}</strong>
+                            )}
                           </div>
-                        ) : (
-                          <strong>{brl(equalShare)}</strong>
+                        ))}
+                        {form.splitMode === 'custom' && Math.abs(customDiff) > 0.01 && (
+                          <p className="field-error">
+                            {customDiff > 0 ? `Faltam ${brl(customDiff)} para fechar o valor.` : `Passou ${brl(Math.abs(customDiff))} do valor.`}
+                          </p>
                         )}
                       </div>
-                    ))}
-                    {form.splitMode === 'custom' && Math.abs(customDiff) > 0.01 && (
-                      <p className="field-error">
-                        {customDiff > 0 ? `Faltam ${brl(customDiff)} para fechar o valor.` : `Passou ${brl(Math.abs(customDiff))} do valor.`}
-                      </p>
-                    )}
-                  </div>
+                    </>
+                  )}
                 </div>
               )}
             </div>

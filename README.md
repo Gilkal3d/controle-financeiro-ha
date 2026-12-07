@@ -10,7 +10,7 @@ Um sistema moderno (React + Node.js + SQLite) pensado para rodar inteiramente na
 
 - **Multiusuário**: cada pessoa cria a sua conta e cada uma tem suas próprias despesas e ganhos.
 - **Espaços financeiros (households)**: um membro cria o espaço e convida os outros por **código de convite**; todos convivem no mesmo espaço com papéis (administrador / membro).
-- **Despesas compartilhadas**: marque um lançamento como pessoal ou divida entre os membros (com percentuais ou valores personalizados) e acompanhe quem deve quem na página **Acertos**.
+- **Escopo dos lançamentos**: ao criar um lançamento, escolha se ele fica **Só para mim** ou vai para o **Espaço inteiro** (todo mundo vê, mesmo que só você pague). No espaço inteiro, decida a **Divisão**: **Sem divisão** (você assume o valor), **Igual** ou **Personalizada** — acompanhe quem deve quem na página **Acertos**.
 - **Cartões e faturas**: compras ficam pendentes até a fatura ser paga; pagar a fatura gera a transferência conta → cartão e marca as compras como pagas. Limite, fatura atual, fatura futura e limite disponível por cartão.
 - **Parcelamento**: informe o valor da parcela (convenção da planilha) e o nº de parcelas — o sistema lança as parcelas mensais automaticamente.
 - **Despesas fixas (recorrências)**: cadastre uma vez e o processamento mensal idempotente cria os lançamentos.
@@ -44,7 +44,7 @@ Um sistema moderno (React + Node.js + SQLite) pensado para rodar inteiramente na
 1. Na tela inicial escolha **Criar conta** — a primeira pessoa cria o **espaço financeiro** da casa.
 2. Em **Configurações → Espaço financeiro** copie o **código de convite**.
 3. A segunda pessoa (cônjuge, família) acessa **Criar conta** e informa o código — ou entra depois pela opção de juntar-se com convite.
-4. Cada usuário vê apenas as **suas** despesas por padrão; despesas marcadas como **compartilhadas** aparecem para todos e entram nos acertos.
+4. Cada usuário vê apenas os lançamentos **Só para mim** por padrão; os de **Espaço inteiro** aparecem para todos e entram nos acertos. Quem não entra na divisão vê o lançamento com parte **R$ 0,00** (não deve nada).
 
 ### Dados de demonstração
 

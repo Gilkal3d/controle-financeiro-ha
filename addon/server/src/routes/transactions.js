@@ -8,7 +8,7 @@ const {
 } = require('../utils');
 const {
   asyncRoute, fail, assertAccount, assertCategory, assertMember, isMember,
-  createShares, txSelect, hydrateTransactions
+  createShares, getMembers, txSelect, hydrateTransactions
 } = require('../helpers');
 
 const router = express.Router();
@@ -113,7 +113,10 @@ function validateShares(householdId, visibility, payerId, participantIds, custom
       if (s?.userId) assertMember(householdId, s.userId);
     }
   }
-  return { visibility: 'shared', participantIds: ids };
+  // "Espaço inteiro": todo membro do espaço passa a ver o lançamento
+  // (quem não divide entra com valor 0 em createShares).
+  const everyMember = getMembers(householdId).map((member) => member.id);
+  return { visibility: 'shared', participantIds: [...new Set([...ids, ...everyMember])] };
 }
 
 function resolveInvoice(account, date, status) {

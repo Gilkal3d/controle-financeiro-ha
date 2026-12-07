@@ -185,7 +185,7 @@ export default function TransactionsPage() {
           </Select>
           <Select value={filters.shared} onChange={(event) => setFilters((prev) => ({ ...prev, shared: event.target.value }))} aria-label="Filtrar por compartilhamento">
             <option value="">Tudo</option>
-            <option value="shared">Somente compartilhados</option>
+            <option value="shared">Somente do espaço inteiro</option>
           </Select>
           {hasFilters && (
             <Button variant="ghost" size="sm" icon={X} onClick={clearFilters}>Limpar filtros</Button>
@@ -224,6 +224,7 @@ export default function TransactionsPage() {
                 </div>
                 {items.map((tx) => {
                   const myShare = tx.shares?.find((share) => share.userId === user?.id)?.amount;
+                  const splitCount = tx.shares?.filter((share) => Number(share.amount) > 0).length || 0;
                   const isIncome = tx.type === 'income';
                   const isTransfer = tx.type === 'transfer';
                   const Icon = isTransfer ? ArrowLeftRight : isIncome ? TrendingUp : Wallet;
@@ -255,7 +256,9 @@ export default function TransactionsPage() {
                           <span>{typeLabel(tx.type)}</span>
                           {tx.account && <span>{tx.account.name}</span>}
                           {tx.category && <span>{tx.category.name}</span>}
-                          {tx.visibility === 'shared' && <span className="tx-meta-shared">{tx.shares?.length || 0} pessoas</span>}
+                          {tx.visibility === 'shared' && (
+                            <span className="tx-meta-shared">{splitCount > 1 ? `${splitCount} pessoas` : 'sem divisão'}</span>
+                          )}
                           {tx.isFixed && <span>fixa</span>}
                         </span>
                       </span>
@@ -263,11 +266,11 @@ export default function TransactionsPage() {
                         <Badge tone={tx.status === 'paid' ? 'positive' : tx.status === 'pending' ? 'warning' : 'neutral'} dot>
                           {tx.status === 'paid' ? 'Pago' : tx.status === 'pending' ? 'Pendente' : 'Cancelado'}
                         </Badge>
-                        {tx.visibility === 'shared' && <Badge tone="soft">Compartilhado</Badge>}
+                        {tx.visibility === 'shared' && <Badge tone="soft">Espaço inteiro</Badge>}
                       </span>
                       <span className={cn('tx-amount', isIncome && 'is-income', isTransfer && 'is-transfer')}>
                         <strong>{isIncome ? '+' : isTransfer ? '' : '−'}{brl(tx.amount)}</strong>
-                        {tx.visibility === 'shared' && myShare != null && <small>sua parte {brl(myShare)}</small>}
+                        {tx.visibility === 'shared' && myShare > 0 && <small>sua parte {brl(myShare)}</small>}
                       </span>
                       <span className="tx-actions" onClick={(event) => event.stopPropagation()}>
                         <IconButton

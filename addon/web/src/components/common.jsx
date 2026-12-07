@@ -75,6 +75,7 @@ export function TxRow({ tx, userId, onClick, compact = false, showAccount = true
   if (!tx) return null;
   const myShare = userId ? tx.shares?.find((share) => share.userId === userId)?.amount : null;
   const isShared = tx.visibility === 'shared';
+  const splitCount = tx.shares?.filter((share) => Number(share.amount) > 0).length || 0;
   const isIncome = tx.type === 'income';
   const isTransfer = tx.type === 'transfer';
   const Icon = isTransfer ? ArrowLeftRight : isIncome ? ArrowDownLeft : ArrowUpRight;
@@ -100,7 +101,7 @@ export function TxRow({ tx, userId, onClick, compact = false, showAccount = true
           {showAccount && tx.account && <span>{tx.account.name}</span>}
           {isShared && (
             <span className="tx-meta-shared">
-              <Users size={12} /> {tx.shares?.length || 0}
+              <Users size={12} /> {splitCount > 1 ? splitCount : 'espaço'}
             </span>
           )}
           {tx.recurrenceId && <span>fixa</span>}
@@ -118,7 +119,7 @@ export function TxRow({ tx, userId, onClick, compact = false, showAccount = true
           {isIncome ? '+' : isTransfer ? '' : '−'}
           {brl(tx.amount)}
         </strong>
-        {isShared && myShare != null && <small>sua parte {brl(myShare)}</small>}
+        {isShared && myShare > 0 && <small>sua parte {brl(myShare)}</small>}
       </span>
       {trailing}
     </>
