@@ -173,7 +173,14 @@ export default function RecurringPage() {
             />
           ) : (
             <div className="recurrence-list">
-              {visible.map((recurrence) => (
+              {visible.map((recurrence) => {
+                // Quem realmente divide: divisão explícita gravada ou, em
+                // recorrências antigas, os participantes gravados.
+                const splitterIds = recurrence.shareValues
+                  ? recurrence.shareValues.filter((share) => Number(share.amount) > 0).map((share) => share.userId)
+                  : (recurrence.participants || []);
+                const avatarIds = splitterIds.length ? splitterIds : [recurrence.userId];
+                return (
                 <div className={cn('recurrence-row', !recurrence.active && 'is-paused')} key={recurrence.id}>
                   <span
                     className="recurrence-icon"
@@ -187,7 +194,7 @@ export default function RecurringPage() {
                     <span className="recurrence-title">
                       <strong>{recurrence.description}</strong>
                       {!recurrence.active && <Badge tone="neutral">Pausada</Badge>}
-                      {recurrence.visibility === 'shared' && <Badge tone="soft">Compartilhada</Badge>}
+                      {recurrence.visibility === 'shared' && <Badge tone="soft">Espaço inteiro</Badge>}
                     </span>
                     <span className="recurrence-meta">
                       <span>{frequencyLabel(recurrence.frequency, recurrence.interval)}</span>
@@ -195,13 +202,17 @@ export default function RecurringPage() {
                       {recurrence.accountName && <span>{recurrence.accountName}</span>}
                       <span>Próxima: {formatDate(recurrence.nextDate)} · {relativeDue(recurrence.nextDate)}</span>
                     </span>
-                    {recurrence.participants?.length > 1 && (
+                    {recurrence.visibility === 'shared' && (
                       <span className="recurrence-participants">
                         <AvatarGroup
-                          users={recurrence.participants.map((id) => members.find((m) => m.id === id) || { id, name: 'Membro' })}
+                          users={avatarIds.map((id) => members.find((m) => m.id === id) || { id, name: 'Membro' })}
                           size={22}
                         />
-                        <small>dividida entre {recurrence.participants.length} pessoas</small>
+                        <small>
+                          {splitterIds.length > 1
+                            ? `dividida entre ${splitterIds.length} pessoas`
+                            : 'sem divisão · só quem paga assume'}
+                        </small>
                       </span>
                     )}
                   </span>
@@ -223,7 +234,8 @@ export default function RecurringPage() {
                     <IconButton icon={Trash2} size="sm" label="Excluir" onClick={() => setDeleting(recurrence)} />
                   </span>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </Card>

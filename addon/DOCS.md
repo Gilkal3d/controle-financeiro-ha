@@ -19,7 +19,7 @@ Controle financeiro completo para a sua casa: múltiplos usuários, despesas pes
 
 - **Cartões e faturas**: compras ficam pendentes até a fatura ser paga; pagar a fatura gera a transferência conta → cartão e marca as compras como pagas.
 - **Parcelamento**: informe o valor da parcela e o nº de parcelas — as parcelas mensais são criadas automaticamente.
-- **Despesas fixas**: cadastre uma vez; o lançamento mensal é idempotente (não duplica).
+- **Despesas fixas**: cadastre uma vez; o lançamento mensal é idempotente (não duplica). O mesmo escopo do novo lançamento (**Só para mim** / **Espaço inteiro**) e a divisão (**Sem divisão** / **Igual** / **Personalizada**) se aplicam a cada lançamento gerado.
 - **Ganhos, transferências, orçamentos** por categoria com barra de progresso.
 - **Relatórios**: evolução de 12 meses, despesas por categoria, saldo e economia — com alternância entre *Minha parte* e *Espaço inteiro*.
 - **Tema claro/escuro**, layout responsivo e exportação **CSV**.

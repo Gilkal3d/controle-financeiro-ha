@@ -13,7 +13,7 @@ Um sistema moderno (React + Node.js + SQLite) pensado para rodar inteiramente na
 - **Escopo dos lançamentos**: ao criar um lançamento, escolha se ele fica **Só para mim** ou vai para o **Espaço inteiro** (todo mundo vê, mesmo que só você pague). No espaço inteiro, decida a **Divisão**: **Sem divisão** (você assume o valor), **Igual** ou **Personalizada** — acompanhe quem deve quem na página **Acertos**.
 - **Cartões e faturas**: compras ficam pendentes até a fatura ser paga; pagar a fatura gera a transferência conta → cartão e marca as compras como pagas. Limite, fatura atual, fatura futura e limite disponível por cartão.
 - **Parcelamento**: informe o valor da parcela (convenção da planilha) e o nº de parcelas — o sistema lança as parcelas mensais automaticamente.
-- **Despesas fixas (recorrências)**: cadastre uma vez e o processamento mensal idempotente cria os lançamentos.
+- **Despesas fixas (recorrências)**: cadastre uma vez e o processamento mensal idempotente cria os lançamentos — cada gerado segue o mesmo escopo (**Só para mim** / **Espaço inteiro**) e divisão (**Sem divisão** / **Igual** / **Personalizada**) escolhidos na recorrência.
 - **Ganhos e transferências** entre contas, **orçamentos** por categoria com barra de progresso.
 - **Relatórios**: evolução de 12 meses, despesas por categoria, receitas × despesas, saldo, economia — com alternância entre *Minha parte* e *Espaço inteiro*.
 - **Contas e carteiras**: saldo atual calculado, contas bancárias e cartões.

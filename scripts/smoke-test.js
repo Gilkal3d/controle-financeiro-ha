@@ -441,6 +441,130 @@ function assert(cond, msg) {
     console.log('  -- teste do CLI pulado (DATA_DIR não definido)');
   }
 
+  // ---------- Recorrências com escopo (espaço inteiro / só para mim) ----------
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const acertosAntes = await u2.req('GET', '/api/settlements', undefined, hh);
+  const antes = acertosAntes.summary || acertosAntes;
+
+  const recSpace = await u1.req('POST', '/api/recurrences', {
+    description: 'Fixa espaço sem divisão',
+    amount: 120,
+    type: 'expense',
+    frequency: 'monthly',
+    startDate: todayIso,
+    accountId: account.id,
+    visibility: 'shared',
+    participantIds: [demo.user.id, joined.user.id],
+    shareValues: [{ userId: demo.user.id, amount: 120 }]
+  }, hh);
+  assert(recSpace.recurrence?.visibility === 'shared', 'recorrência do espaço criada com escopo compartilhado');
+
+  const recEqual = await u1.req('POST', '/api/recurrences', {
+    description: 'Fixa dividida igual',
+    amount: 200,
+    type: 'expense',
+    frequency: 'monthly',
+    startDate: todayIso,
+    accountId: account.id,
+    visibility: 'shared',
+    participantIds: [demo.user.id, joined.user.id],
+    shareValues: [
+      { userId: demo.user.id, amount: 100 },
+      { userId: joined.user.id, amount: 100 }
+    ]
+  }, hh);
+  assert(recEqual.recurrence?.shareValues?.length === 2, 'divisão igual gravada na recorrência');
+
+  const recMine = await u1.req('POST', '/api/recurrences', {
+    description: 'Fixa só minha',
+    amount: 50,
+    type: 'expense',
+    frequency: 'monthly',
+    startDate: todayIso,
+    accountId: account.id,
+    visibility: 'personal',
+    participantIds: [demo.user.id],
+    shareValues: null
+  }, hh);
+  assert(recMine.recurrence?.visibility === 'personal', 'recorrência pessoal criada');
+
+  // Contrato antigo (sem shareValues): mantém a divisão igual entre os participantes.
+  const recLegacy = await u1.req('POST', '/api/recurrences', {
+    description: 'Fixa legada igual',
+    amount: 90,
+    type: 'expense',
+    frequency: 'monthly',
+    startDate: todayIso,
+    accountId: account.id,
+    visibility: 'shared',
+    participantIds: [demo.user.id, joined.user.id]
+  }, hh);
+  assert(
+    recLegacy.recurrence?.visibility === 'shared' && recLegacy.recurrence?.shareValues == null,
+    'recorrência sem divisão explícita fica gravada sem shareValues (legado)'
+  );
+
+  const badSplit = await rawReq('POST', '/api/recurrences', {
+    description: 'Fixa divisão errada',
+    amount: 100,
+    type: 'expense',
+    frequency: 'monthly',
+    startDate: todayIso,
+    accountId: account.id,
+    visibility: 'shared',
+    participantIds: [demo.user.id, joined.user.id],
+    shareValues: [{ userId: demo.user.id, amount: 90 }]
+  }, { Cookie: u1.cookieHeader(), ...hh });
+  assert(badSplit.status === 400, `soma da divisão divergente é rejeitada (recebeu ${badSplit.status})`);
+
+  const proc = await u1.req('POST', '/api/recurrences/process', {}, hh);
+  assert(proc.created === 4, `processamento gera as 4 recorrências vencidas (gerou ${proc.created})`);
+
+  const listRec = await u2.req('GET', '/api/transactions?limit=200', undefined, hh);
+  const txs = listRec.transactions || [];
+  const genSpace = txs.find((t) => t.description === 'Fixa espaço sem divisão');
+  assert(genSpace, 'membro vê o lançamento gerado da recorrência do espaço');
+  assert(
+    Number(genSpace?.shares?.find((s) => s.userId === joined.user.id)?.amount) === 0,
+    'parte do membro na recorrência sem divisão é R$ 0,00'
+  );
+  assert(
+    Number(genSpace?.shares?.find((s) => s.userId === demo.user.id)?.amount) === 120,
+    'quem paga assume o valor integral na recorrência'
+  );
+
+  const genEqual = txs.find((t) => t.description === 'Fixa dividida igual');
+  assert(
+    Number(genEqual?.shares?.find((s) => s.userId === joined.user.id)?.amount) === 100
+      && Number(genEqual?.shares?.find((s) => s.userId === demo.user.id)?.amount) === 100,
+    'recorrência dividida igual gera partes de R$ 100,00 para cada um'
+  );
+
+  assert(
+    !txs.some((t) => t.description === 'Fixa só minha'),
+    'membro não vê a recorrência pessoal do outro usuário'
+  );
+
+  const genLegacy = txs.find((t) => t.description === 'Fixa legada igual');
+  assert(
+    Number(genLegacy?.shares?.find((s) => s.userId === joined.user.id)?.amount) === 45
+      && Number(genLegacy?.shares?.find((s) => s.userId === demo.user.id)?.amount) === 45,
+    'recorrência legada sem shareValues divide igual entre os participantes'
+  );
+
+  const espacoFiltro = await u1.req('GET', '/api/transactions?shared=1&limit=200', undefined, hh);
+  assert(
+    (espacoFiltro.transactions || []).some((t) => t.description === 'Fixa espaço sem divisão'),
+    'filtro "espaço inteiro" encontra o lançamento gerado'
+  );
+
+  const acertosDepois = await u2.req('GET', '/api/settlements', undefined, hh);
+  const depois = acertosDepois.summary || acertosDepois;
+  assert(
+    Number(depois.iOwe ?? 0) === Number(antes.iOwe ?? 0) + 145,
+    `sem divisão não cria dívida; igual cria +100 e a legada +45 (antes ${antes.iOwe}, depois ${depois.iOwe})`
+  );
+
   console.log('\nTodos os testes passaram.');
 })().catch((err) => {
   console.error('\nERRO:', err.message);

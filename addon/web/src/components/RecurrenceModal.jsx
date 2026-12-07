@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, CircleAlert, RotateCcw, Users } from './icons';
+import { Check, CircleAlert, Equal, Info, RotateCcw, Split, User, Users, Wallet } from './icons';
 import { useAuth } from '../context/AuthContext';
 import { useUi } from '../context/UiContext';
 import { api } from '../lib/api';
@@ -15,6 +15,21 @@ export function RecurrenceModal({ open, onClose, recurrence, accounts = [], cate
 
   useEffect(() => {
     if (!open) return;
+    // Recupera o escopo e a divisão gravados. Recorrências antigas (sem
+    // shareValues) dividem igual entre os participantes gravados.
+    const shares = Array.isArray(recurrence?.shareValues) ? recurrence.shareValues : null;
+    const shareValues = {};
+    if (shares) for (const share of shares) shareValues[share.userId] = String(share.amount);
+    const splitters = shares
+      ? shares.filter((share) => Number(share.amount) > 0).map((share) => share.userId)
+      : (recurrence?.participants?.length ? recurrence.participants : [recurrence?.userId || user.id]);
+    const amounts = shares ? splitters.map((id) => Number(shareValues[id]) || 0) : [];
+    const isShared = recurrence?.visibility === 'shared';
+    const splitMode = !isShared || splitters.length <= 1
+      ? 'none'
+      : !shares
+        ? 'equal'
+        : amounts.every((value) => Math.abs(value - amounts[0]) < 0.005) ? 'equal' : 'custom';
     setForm({
       description: recurrence?.description || '',
       amount: recurrence?.amount != null ? String(recurrence.amount) : '',
@@ -26,8 +41,11 @@ export function RecurrenceModal({ open, onClose, recurrence, accounts = [], cate
       endDate: recurrence?.endDate || '',
       accountId: recurrence?.accountId || accounts[0]?.id || '',
       categoryId: recurrence?.categoryId || '',
-      shared: recurrence?.visibility === 'shared',
-      participantIds: recurrence?.participants?.length ? recurrence.participants : [user.id],
+      payerUserId: recurrence?.userId || user.id,
+      shared: isShared,
+      participantIds: splitters.length ? splitters : [user.id],
+      splitMode,
+      shareValues,
       notes: recurrence?.notes || '',
       active: recurrence?.active !== false
     });
@@ -47,25 +65,102 @@ export function RecurrenceModal({ open, onClose, recurrence, accounts = [], cate
   if (!form) return null;
   const set = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
 
+  const participants = [...new Set([form.payerUserId, ...form.participantIds])]
+    .filter(Boolean)
+    .map((id) => members.find((m) => m.id === id) || { id, name: 'Membro', avatarColor: '#94A3B8' });
+
+  const amountNumber = Number(String(form.amount).replace(',', '.')) || 0;
+
+  // Divisão igual entre quem divide, com ajuste de centavos no primeiro.
+  const equalShares = {};
+  if (participants.length) {
+    const totalCents = Math.round(amountNumber * 100);
+    const base = Math.floor(totalCents / participants.length);
+    const remainder = totalCents - base * participants.length;
+    participants.forEach((participant, index) => {
+      equalShares[participant.id] = (base + (index === 0 ? remainder : 0)) / 100;
+    });
+  }
+
   const toggleParticipant = (memberId) => {
+    if (memberId === form.payerUserId) return;
     setForm((prev) => {
       const has = prev.participantIds.includes(memberId);
       const next = has ? prev.participantIds.filter((id) => id !== memberId) : [...prev.participantIds, memberId];
-      return { ...prev, participantIds: [...new Set([user.id, ...next])] };
+      return { ...prev, participantIds: [...new Set([prev.payerUserId, ...next])] };
     });
   };
 
+  const changePayer = (memberId) => {
+    setForm((prev) => ({
+      ...prev,
+      payerUserId: memberId,
+      participantIds: [...new Set([memberId, ...prev.participantIds])]
+    }));
+  };
+
+  // Escopo: "Só para mim" (pessoal) ou "Espaço inteiro" (todo mundo vê).
+  const changeScope = (value) => {
+    const shared = value === 'space';
+    setForm((prev) => ({
+      ...prev,
+      shared,
+      splitMode: shared ? 'none' : 'equal',
+      participantIds: shared
+        ? [...new Set([prev.payerUserId, ...members.map((member) => member.id)])]
+        : [prev.payerUserId]
+    }));
+  };
+
+  const changeSplitMode = (value) => {
+    if (value === 'custom') openCustomSplit();
+    else set('splitMode', value);
+  };
+
+  const changeType = (value) => {
+    setForm((prev) => (value === 'income'
+      ? { ...prev, type: value, shared: false, splitMode: 'none', participantIds: [prev.payerUserId] }
+      : { ...prev, type: value }));
+  };
+
+  const updateShareValue = (memberId, value) => {
+    setForm((prev) => ({
+      ...prev,
+      shareValues: { ...prev.shareValues, [memberId]: value }
+    }));
+  };
+
+  const openCustomSplit = () => {
+    setForm((prev) => {
+      const values = { ...prev.shareValues };
+      for (const participant of participants) {
+        if (!values[participant.id] || prev.splitMode !== 'custom') {
+          values[participant.id] = String(equalShares[participant.id] ?? 0);
+        }
+      }
+      return { ...prev, splitMode: 'custom', shareValues: values };
+    });
+  };
+
+  const sharesTotal = participants.reduce((sum, participant) => {
+    if (form.splitMode !== 'custom') return amountNumber;
+    return sum + (Number(String(form.shareValues[participant.id] || '0').replace(',', '.')) || 0);
+  }, 0);
+  const customDiff = form.splitMode === 'custom' ? Math.round((amountNumber - sharesTotal) * 100) / 100 : 0;
+
   const submit = async (event) => {
     event.preventDefault();
-    if (form.description.trim().length < 2) return setError('Informe uma descrição.');
-    const amount = Number(String(form.amount).replace(',', '.'));
-    if (!(amount > 0)) return setError('Informe um valor maior que zero.');
-    if (!form.accountId) return setError('Escolha uma conta ou cartão.');
-    setSaving(true);
     setError('');
+    if (form.description.trim().length < 2) return setError('Informe uma descrição.');
+    if (!(amountNumber > 0)) return setError('Informe um valor maior que zero.');
+    if (!form.accountId) return setError('Escolha uma conta ou cartão.');
+    if (form.shared && form.splitMode === 'custom' && Math.abs(customDiff) > 0.01) {
+      return setError('A soma das partes precisa ser igual ao valor do lançamento.');
+    }
+    setSaving(true);
     const payload = {
       description: form.description.trim(),
-      amount,
+      amount: amountNumber,
       type: form.type,
       frequency: form.frequency,
       interval: Number(form.interval) || 1,
@@ -74,11 +169,32 @@ export function RecurrenceModal({ open, onClose, recurrence, accounts = [], cate
       endDate: form.endDate || null,
       accountId: form.accountId,
       categoryId: form.categoryId || null,
-      visibility: form.shared && form.type === 'expense' ? 'shared' : 'personal',
-      participantIds: form.shared ? form.participantIds : [user.id],
+      userId: form.payerUserId,
+      visibility: form.shared ? 'shared' : 'personal',
+      participantIds: form.shared
+        ? (members.length ? members.map((member) => member.id) : [form.payerUserId])
+        : [form.payerUserId],
+      shareValues: null,
       notes: form.notes || null,
       active: recurrence ? form.active : undefined
     };
+    if (form.shared) {
+      // Quem divide recebe parte > 0; os demais membros do espaço ficam com
+      // parte 0 (veem os lançamentos gerados, mas não devem nada).
+      if (form.splitMode === 'custom') {
+        payload.shareValues = participants.map((participant) => ({
+          userId: participant.id,
+          amount: Number(String(form.shareValues[participant.id] || '0').replace(',', '.')) || 0
+        }));
+      } else if (form.splitMode === 'equal') {
+        payload.shareValues = participants.map((participant) => ({
+          userId: participant.id,
+          amount: equalShares[participant.id] || 0
+        }));
+      } else {
+        payload.shareValues = [{ userId: form.payerUserId, amount: amountNumber }];
+      }
+    }
     try {
       if (recurrence) {
         await api.put(`/recurrences/${recurrence.id}`, payload);
@@ -100,9 +216,6 @@ export function RecurrenceModal({ open, onClose, recurrence, accounts = [], cate
     }
   };
 
-  const participants = [...new Set([user.id, ...form.participantIds])]
-    .map((id) => members.find((m) => m.id === id) || { id, name: 'Membro' });
-
   return (
     <Modal
       open={open}
@@ -121,7 +234,7 @@ export function RecurrenceModal({ open, onClose, recurrence, accounts = [], cate
         <Segmented
           fullWidth
           value={form.type}
-          onChange={(value) => set('type', value)}
+          onChange={changeType}
           options={[
             { value: 'expense', label: 'Despesa fixa' },
             { value: 'income', label: 'Ganho recorrente' }
@@ -172,37 +285,126 @@ export function RecurrenceModal({ open, onClose, recurrence, accounts = [], cate
           </Field>
         </div>
 
-        {form.type === 'expense' && members.length > 1 && (
-          <>
-            <Toggle
-              checked={form.shared}
-              onChange={(value) => set('shared', value)}
-              label="Compartilhar todos os meses"
-              description="Cada lançamento gerado será dividido com as pessoas selecionadas."
-            />
+        {members.length > 1 && (
+          <div className="share-box">
+            <Field
+              label="Onde este lançamento aparece"
+              hint={form.shared
+                ? 'Todos os membros do espaço financeiro verão cada lançamento gerado — na lista de lançamentos e nos relatórios do espaço.'
+                : 'Somente você verá os lançamentos gerados na sua parte.'}
+            >
+              <Segmented
+                fullWidth
+                value={form.shared ? 'space' : 'mine'}
+                onChange={changeScope}
+                options={[
+                  { value: 'mine', label: 'Só para mim', icon: User },
+                  { value: 'space', label: 'Espaço inteiro', icon: Users }
+                ]}
+              />
+            </Field>
+
             {form.shared && (
-              <div className="member-chips">
-                {members.map((member) => {
-                  const selected = participants.some((p) => p.id === member.id);
-                  const isMe = member.id === user.id;
-                  return (
-                    <button
-                      key={member.id}
-                      type="button"
-                      className={cn('member-chip', selected && 'is-selected', isMe && 'is-payer')}
-                      onClick={() => !isMe && toggleParticipant(member.id)}
-                      disabled={isMe}
+              <div className="share-content">
+                <div className="form-grid form-grid-2">
+                  <Field label="Quem pagou">
+                    <Select value={form.payerUserId} onChange={(event) => changePayer(event.target.value)}>
+                      {members.map((member) => (
+                        <option key={member.id} value={member.id}>{member.name}</option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field
+                    label="Divisão"
+                    hint={form.splitMode === 'none' ? 'Você assume o valor.' : 'Escolha quem divide.'}
+                  >
+                    <Segmented
+                      size="sm"
+                      fullWidth
+                      value={form.splitMode}
+                      onChange={changeSplitMode}
+                      options={[
+                        { value: 'none', label: 'Sem divisão', icon: Wallet },
+                        { value: 'equal', label: 'Igual', icon: Equal },
+                        { value: 'custom', label: 'Personalizada', icon: Split }
+                      ]}
+                    />
+                  </Field>
+                </div>
+
+                {form.splitMode === 'none' ? (
+                  <div className="inline-note">
+                    <Info size={17} />
+                    <div>
+                      <strong>Só você assume o valor</strong>
+                      <span>
+                        Todo mundo no espaço verá cada lançamento gerado e ele conta nos relatórios do espaço,
+                        mas ninguém deve nada para ninguém.
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <Field
+                      label="Dividir com"
+                      hint="Quem entra na divisão. Quem não estiver marcado apenas vê os lançamentos (parte R$ 0,00)."
                     >
-                      <Avatar name={member.name} color={member.avatarColor} size={24} />
-                      <span>{member.name}</span>
-                      {isMe && <small>você</small>}
-                      {selected && <Check size={14} />}
-                    </button>
-                  );
-                })}
+                      <div className="member-chips">
+                        {members.map((member) => {
+                          const selected = participants.some((p) => p.id === member.id);
+                          const isPayer = member.id === form.payerUserId;
+                          return (
+                            <button
+                              key={member.id}
+                              type="button"
+                              className={cn('member-chip', selected && 'is-selected', isPayer && 'is-payer')}
+                              onClick={() => toggleParticipant(member.id)}
+                              disabled={isPayer}
+                              title={isPayer ? 'Quem pagou sempre participa' : undefined}
+                            >
+                              <Avatar name={member.name} color={member.avatarColor} size={24} />
+                              <span>{member.name}</span>
+                              {isPayer && <small>pagou</small>}
+                              {selected && <Check size={14} />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </Field>
+
+                    <div className="share-preview">
+                      {participants.map((participant) => (
+                        <div key={participant.id} className="share-line">
+                          <span className="share-person">
+                            <Avatar name={participant.name} color={participant.avatarColor} size={26} />
+                            <span>{participant.name}{participant.id === form.payerUserId ? ' · pagou' : ''}</span>
+                          </span>
+                          {form.splitMode === 'custom' ? (
+                            <div className="share-input">
+                              <span>R$</span>
+                              <input
+                                className="input input-sm"
+                                inputMode="decimal"
+                                value={form.shareValues[participant.id] ?? ''}
+                                onChange={(event) => updateShareValue(participant.id, event.target.value.replace(/[^0-9.,]/g, ''))}
+                              />
+                            </div>
+                          ) : (
+                            <strong>{brl(equalShares[participant.id] ?? 0)}</strong>
+                          )}
+                        </div>
+                      ))}
+                      {form.splitMode === 'custom' && Math.abs(customDiff) > 0.01 && (
+                        <p className="field-error">
+                          {customDiff > 0 ? `Faltam ${brl(customDiff)} para fechar o valor.` : `Passou ${brl(Math.abs(customDiff))} do valor.`}
+                        </p>
+                      )}
+                    </div>
+                  </>
+                )}
               </div>
             )}
-          </>
+          </div>
         )}
 
         {recurrence && (

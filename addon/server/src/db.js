@@ -150,6 +150,7 @@ db.exec(`
     active INTEGER NOT NULL DEFAULT 1,
     visibility TEXT NOT NULL DEFAULT 'personal' CHECK (visibility IN ('personal','shared')),
     participants TEXT,
+    share_values TEXT,
     notes TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -212,6 +213,11 @@ if (!userColumns.some((column) => column.name === 'session_version')) {
 // Migração v3: exige troca de senha (ex.: após redefinição pelo administrador).
 if (!userColumns.some((column) => column.name === 'must_change_password')) {
   db.exec('ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0');
+}
+// Migração v4: divisão explícita das recorrências (escopo "espaço inteiro").
+const recurrenceColumns = db.prepare('PRAGMA table_info(recurrences)').all();
+if (!recurrenceColumns.some((column) => column.name === 'share_values')) {
+  db.exec('ALTER TABLE recurrences ADD COLUMN share_values TEXT');
 }
 
 const version = db.prepare('PRAGMA user_version').get().user_version;
