@@ -600,6 +600,106 @@ function assert(cond, msg) {
     `sem divisão não cria dívida; igual cria +100 e a legada +45 (antes ${antes.iOwe}, depois ${depois.iOwe})`
   );
 
+  // ---------- Pagamento de despesas fixas (escolhe a conta e abate o saldo) ----------
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const saldoDe = async (id) => r2(Number(
+    (await u1.req('GET', '/api/accounts', undefined, hh)).accounts.find((a) => a.id === id).balance
+  ));
+
+  const sumFix = await u1.req('GET', `/api/recurrences/summary?month=${MES}`, undefined, hh);
+  const pendFix = (sumFix.fixed || []).filter((f) => f.type === 'expense' && f.status === 'pending');
+  assert(
+    sumFix.pendingFixedCount === 4 && Number(sumFix.pendingFixed) === 460,
+    `resumo lista 4 fixas pendentes somando R$ 460,00 (recebido ${sumFix.pendingFixedCount} / ${sumFix.pendingFixed})`
+  );
+
+  const contaFix = account.id;
+  const saldo0 = await saldoDe(contaFix);
+
+  // a) Paga uma fixa específica escolhendo a conta (transactionIds).
+  const alvoUm = pendFix.find((f) => f.description === 'Fixa só minha');
+  assert(alvoUm, 'fixa pendente encontrada para o pagamento individual');
+  const payUm = await u1.req('POST', '/api/recurrences/pay', {
+    accountId: contaFix, date: HOJE, transactionIds: [alvoUm.id]
+  }, hh);
+  assert(
+    payUm.paidCount === 1 && Number(payUm.paidAmount) === 50,
+    `pagamento lista quita 1 fixa de R$ 50,00 (recebido ${payUm.paidCount} / ${payUm.paidAmount})`
+  );
+  const saldo1 = await saldoDe(contaFix);
+  assert(r2(saldo1 - saldo0) === -50, `saldo abatido pelo pagamento individual (${saldo0} -> ${saldo1})`);
+
+  // b) Paga pela recorrência com lançamento em aberto (não gera parcela nova).
+  const recEqualRow = (await u1.req('GET', '/api/recurrences', undefined, hh)).recurrences
+    .find((r) => r.description === 'Fixa dividida igual');
+  const nextAntes = recEqualRow.nextDate;
+  const payRec = await u1.req('POST', '/api/recurrences/pay', {
+    accountId: contaFix, date: HOJE, recurrenceId: recEqualRow.id
+  }, hh);
+  assert(
+    payRec.paidCount === 1 && Number(payRec.paidAmount) === 200,
+    `pagamento pela recorrência quita a parcela em aberto (recebido ${payRec.paidCount} / ${payRec.paidAmount})`
+  );
+  const recDepois = (await u1.req('GET', '/api/recurrences', undefined, hh)).recurrences
+    .find((r) => r.id === recEqualRow.id);
+  assert(recDepois.nextDate === nextAntes, `parcela em aberto paga sem adiantar o próximo vencimento (${nextAntes})`);
+  const saldo2 = await saldoDe(contaFix);
+  assert(r2(saldo2 - saldo1) === -200, `saldo abatido pelo pagamento da recorrência (${saldo1} -> ${saldo2})`);
+
+  // c) Paga todas as fixas pendentes do mês de uma vez.
+  const payMes = await u1.req('POST', '/api/recurrences/pay', {
+    accountId: contaFix, date: HOJE, month: MES
+  }, hh);
+  assert(
+    payMes.paidCount === 2 && Number(payMes.paidAmount) === 210,
+    `pagamento do mês quita as 2 fixas restantes (recebido ${payMes.paidCount} / ${payMes.paidAmount})`
+  );
+  const saldo3 = await saldoDe(contaFix);
+  assert(r2(saldo3 - saldo2) === -210, `saldo abatido pelo pagamento do mês (${saldo2} -> ${saldo3})`);
+
+  const sumDepois = await u1.req('GET', `/api/recurrences/summary?month=${MES}`, undefined, hh);
+  assert(
+    sumDepois.pendingFixedCount === 0 && Number(sumDepois.pendingFixed) === 0,
+    `nenhuma fixa pendente após o pagamento do mês (recebido ${sumDepois.pendingFixedCount} / ${sumDepois.pendingFixed})`
+  );
+
+  // d) Mês sem pendências é recusado.
+  const payVazio = await rawReq('POST', '/api/recurrences/pay', {
+    accountId: contaFix, date: HOJE, month: MES
+  }, { Cookie: u1.cookieHeader(), ...hh });
+  assert(payVazio.status === 400, `mês sem fixas pendentes é recusado (recebido ${payVazio.status})`);
+
+  // e) Cartão de crédito não pode ser conta de pagamento.
+  const cartaoFix = (await u1.req('GET', '/api/accounts', undefined, hh)).accounts
+    .find((a) => a.type === 'credit_card');
+  if (cartaoFix) {
+    const payCard = await rawReq('POST', '/api/recurrences/pay', {
+      accountId: cartaoFix.id, date: HOJE, month: MES
+    }, { Cookie: u1.cookieHeader(), ...hh });
+    assert(payCard.status === 400, `cartão de crédito recusado como conta de pagamento (recebido ${payCard.status})`);
+  }
+
+  // f) Com tudo em dia, pagar pela recorrência gera e já quita a próxima parcela.
+  const saldo4 = await saldoDe(contaFix);
+  const payAdianta = await u1.req('POST', '/api/recurrences/pay', {
+    accountId: contaFix, date: HOJE, recurrenceId: recEqualRow.id
+  }, hh);
+  assert(
+    payAdianta.paidCount === 1 && Number(payAdianta.paidAmount) === 200,
+    `pagamento adiantado gera e quita a próxima parcela (recebido ${payAdianta.paidCount} / ${payAdianta.paidAmount})`
+  );
+  const recAdiantada = (await u1.req('GET', '/api/recurrences', undefined, hh)).recurrences
+    .find((r) => r.id === recEqualRow.id);
+  assert(recAdiantada.nextDate !== nextAntes, `próxima data da recorrência foi adiantada (${nextAntes} -> ${recAdiantada.nextDate})`);
+  const saldo5 = await saldoDe(contaFix);
+  assert(r2(saldo5 - saldo4) === -200, `saldo abatido pela parcela adiantada (${saldo4} -> ${saldo5})`);
+
+  // g) Pagar de novo a mesma fixa já quitada é recusado.
+  const payRepetido = await rawReq('POST', '/api/recurrences/pay', {
+    accountId: contaFix, date: HOJE, transactionIds: [alvoUm.id]
+  }, { Cookie: u1.cookieHeader(), ...hh });
+  assert(payRepetido.status === 400, `fixa já paga não é paga duas vezes (recebido ${payRepetido.status})`);
+
   console.log('\nTodos os testes passaram.');
 })().catch((err) => {
   console.error('\nERRO:', err.message);

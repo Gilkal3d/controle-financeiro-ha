@@ -3,8 +3,8 @@
 const express = require('express');
 const { all, get, run, transaction: dbTransaction } = require('../db');
 const {
-  uid, todayISO, isValidDate, round2, nextRecurrenceDate, invoiceMonthFor, dueDateForInvoice,
-  splitEqual, monthStart, monthEnd
+  uid, todayISO, isValidDate, isValidMonth, currentMonth, round2, nextRecurrenceDate,
+  invoiceMonthFor, dueDateForInvoice, splitEqual, monthStart, monthEnd
 } = require('../utils');
 const {
   asyncRoute, fail, assertAccount, assertCategory, assertMember, isMember,
@@ -265,6 +265,84 @@ router.delete('/:id', asyncRoute(async (req, res) => {
 }));
 
 /**
+ * Escopo de um lançamento gerado pela recorrência: quem vê e quanto cada um
+ * deve. Divisão explícita gravada na recorrência (novo modelo) ou, quando
+ * ausente, comportamento antigo (igual entre os participantes gravados).
+ */
+function recurrenceScope(householdId, rec) {
+  let participants = [];
+  try { participants = JSON.parse(rec.participants || '[]'); } catch { participants = []; }
+  participants = participants.filter((id) => isMember(householdId, id));
+  if (!participants.includes(rec.user_id)) participants.unshift(rec.user_id);
+
+  let shareValues = null;
+  try { shareValues = rec.share_values ? JSON.parse(rec.share_values) : null; } catch { shareValues = null; }
+  if (Array.isArray(shareValues)) {
+    const valid = shareValues
+      .filter((share) => share && share.userId && isMember(householdId, share.userId)
+        && Number.isFinite(Number(share.amount)) && Number(share.amount) >= 0)
+      .map((share) => ({ userId: share.userId, amount: round2(Number(share.amount)) }));
+    const total = round2(valid.reduce((sum, share) => sum + share.amount, 0));
+    shareValues = valid.length > 0
+      && Math.abs(total - round2(rec.amount)) <= 0.011
+      && valid.some((share) => share.userId === rec.user_id)
+      ? valid
+      : null;
+  } else {
+    shareValues = null;
+  }
+
+  // Sem divisão explícita, o escopo "espaço inteiro" só é mantido com 2+
+  // participantes (regra antiga). Com divisão explícita, até "sem divisão"
+  // mantém o lançamento visível para todo o espaço.
+  let visibility = 'personal';
+  if (rec.visibility === 'shared' && (shareValues || participants.length > 1)) {
+    visibility = 'shared';
+  }
+  // No espaço inteiro, todo membro do espaço vê o lançamento gerado (quem
+  // não divide fica com parte 0). Sem divisão explícita, valem os participantes.
+  const viewers = shareValues && visibility === 'shared'
+    ? getMembers(householdId).map((member) => member.id)
+    : participants;
+
+  return { participants, shareValues, visibility, viewers };
+}
+
+/**
+ * Cria um lançamento da recorrência na data `cursor`. Lança em caso de
+ * duplicidade (índice único recurrence_id + date), para o chamador tratar.
+ */
+function generateRecurrenceTx(householdId, rec, scope, cursor, today) {
+  const account = get('SELECT * FROM accounts WHERE id = ?', [rec.account_id]);
+  const invoiceMonth = account?.type === 'credit_card'
+    ? invoiceMonthFor(cursor, account.closing_day) : null;
+  const dueDate = account?.type === 'credit_card'
+    ? dueDateForInvoice(invoiceMonth, account.due_day, account.closing_day)
+    : cursor;
+  const id = uid('tx_');
+  const now = new Date().toISOString();
+  run(
+    `INSERT INTO transactions
+      (id, household_id, user_id, account_id, category_id, type, description, amount, date,
+       due_date, paid_at, status, is_fixed, recurrence_id, installment_group_id,
+       installment_number, installment_total, invoice_month, visibility, notes,
+       transfer_account_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 1, ?, NULL, NULL, NULL, ?, ?, NULL, NULL, ?, ?)`,
+    [
+      id, householdId, rec.user_id, rec.account_id, rec.category_id, rec.type,
+      rec.description, rec.amount, cursor, dueDate,
+      rec.type === 'income' ? 'paid' : 'pending', rec.id,
+      invoiceMonth, scope.visibility, now, now
+    ]
+  );
+  if (rec.type === 'income' && cursor <= today) {
+    run('UPDATE transactions SET paid_at = ? WHERE id = ?', [cursor, id]);
+  }
+  createShares(id, rec.amount, scope.visibility, rec.user_id, scope.viewers, scope.shareValues || undefined);
+  return id;
+}
+
+/**
  * Materializa as recorrências vencidas até hoje. Idempotente.
  */
 router.post('/process', asyncRoute(async (req, res) => {
@@ -284,43 +362,7 @@ router.post('/process', asyncRoute(async (req, res) => {
       run('UPDATE recurrences SET active = 0 WHERE id = ?', [rec.id]);
       continue;
     }
-    let participants = [];
-    try { participants = JSON.parse(rec.participants || '[]'); } catch { participants = []; }
-    participants = participants.filter((id) => isMember(req.householdId, id));
-    if (!participants.includes(rec.user_id)) participants.unshift(rec.user_id);
-
-    // Divisão explícita gravada na recorrência (novo modelo). Se estiver
-    // corrompida ou incompatível com o valor atual, cai para a divisão igual
-    // entre os participantes gravados (comportamento antigo).
-    let shareValues = null;
-    try { shareValues = rec.share_values ? JSON.parse(rec.share_values) : null; } catch { shareValues = null; }
-    if (Array.isArray(shareValues)) {
-      const valid = shareValues
-        .filter((share) => share && share.userId && isMember(req.householdId, share.userId)
-          && Number.isFinite(Number(share.amount)) && Number(share.amount) >= 0)
-        .map((share) => ({ userId: share.userId, amount: round2(Number(share.amount)) }));
-      const total = round2(valid.reduce((sum, share) => sum + share.amount, 0));
-      shareValues = valid.length > 0
-        && Math.abs(total - round2(rec.amount)) <= 0.011
-        && valid.some((share) => share.userId === rec.user_id)
-        ? valid
-        : null;
-    } else {
-      shareValues = null;
-    }
-
-    // Sem divisão explícita, o escopo "espaço inteiro" só é mantido com 2+
-    // participantes (regra antiga). Com divisão explícita, até "sem divisão"
-    // mantém o lançamento visível para todo o espaço.
-    let visibility = 'personal';
-    if (rec.visibility === 'shared' && (shareValues || participants.length > 1)) {
-      visibility = 'shared';
-    }
-    // No espaço inteiro, todo membro do espaço vê o lançamento gerado (quem
-    // não divide fica com parte 0). Sem divisão explícita, valem os participantes.
-    const viewers = shareValues && visibility === 'shared'
-      ? getMembers(req.householdId).map((member) => member.id)
-      : participants;
+    const scope = recurrenceScope(req.householdId, rec);
 
     let cursor = rec.next_date;
     let guard = 0;
@@ -328,31 +370,7 @@ router.post('/process', asyncRoute(async (req, res) => {
       guard += 1;
       try {
         dbTransaction(() => {
-          const account = get('SELECT * FROM accounts WHERE id = ?', [rec.account_id]);
-          const invoiceMonth = account?.type === 'credit_card'
-            ? invoiceMonthFor(cursor, account.closing_day) : null;
-          const dueDate = account?.type === 'credit_card'
-            ? dueDateForInvoice(invoiceMonth, account.due_day, account.closing_day)
-            : cursor;
-          const id = uid('tx_');
-          run(
-            `INSERT INTO transactions
-              (id, household_id, user_id, account_id, category_id, type, description, amount, date,
-               due_date, paid_at, status, is_fixed, recurrence_id, installment_group_id,
-               installment_number, installment_total, invoice_month, visibility, notes,
-               transfer_account_id, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 1, ?, NULL, NULL, NULL, ?, ?, NULL, NULL, ?, ?)`,
-            [
-              id, req.householdId, rec.user_id, rec.account_id, rec.category_id, rec.type,
-              rec.description, rec.amount, cursor, dueDate,
-              rec.type === 'income' ? 'paid' : 'pending', rec.id,
-              invoiceMonth, visibility, new Date().toISOString(), new Date().toISOString()
-            ]
-          );
-          if (rec.type === 'income' && cursor <= today) {
-            run('UPDATE transactions SET paid_at = ? WHERE id = ?', [cursor, id]);
-          }
-          createShares(id, rec.amount, visibility, rec.user_id, viewers, shareValues || undefined);
+          generateRecurrenceTx(req.householdId, rec, scope, cursor, today);
         });
         created += 1;
       } catch (error) {
@@ -375,10 +393,117 @@ router.post('/process', asyncRoute(async (req, res) => {
   res.json({ created, errors, processed: rows.length });
 }));
 
+/**
+ * Paga despesas fixas escolhendo a conta de onde o valor sai (mesma ideia do
+ * "Pagar fatura" do cartão). Três usos:
+ *   · { recurrenceId }          → paga o lançamento em aberto da recorrência
+ *                                 (ou gera e paga a próxima parcela)
+ *   · { transactionIds: [...] } → paga só esses lançamentos fixos
+ *   · { month }                 → paga todas as fixas pendentes do mês
+ * Em todos os casos a conta do lançamento passa a ser a escolhida e o saldo
+ * dela é abatido na hora.
+ */
+router.post('/pay', asyncRoute(async (req, res) => {
+  const account = assertAccount(req.householdId, req.body?.accountId, req.user.id);
+  if (account.type === 'credit_card') fail(400, 'Escolha uma conta que não seja cartão de crédito.');
+  const date = req.body?.date || todayISO();
+  if (!isValidDate(date)) fail(400, 'Data inválida.');
+  const month = isValidMonth(req.body?.month) ? req.body.month : currentMonth();
+  const today = todayISO();
+  const now = new Date().toISOString();
+  const canSee = (txId) => Boolean(get(
+    'SELECT 1 AS ok FROM transaction_shares WHERE transaction_id = ? AND user_id = ?',
+    [txId, req.user.id]
+  ));
+  let targets = [];
+
+  if (req.body?.recurrenceId) {
+    const rec = get(
+      'SELECT * FROM recurrences WHERE id = ? AND household_id = ?',
+      [req.body.recurrenceId, req.householdId]
+    );
+    if (!rec) fail(404, 'Recorrência não encontrada.');
+    if (!rec.account_id || !isMember(req.householdId, rec.user_id)) fail(400, 'Recorrência inválida.');
+
+    // Prioriza o que já venceu e continua pendente.
+    const pending = get(
+      `SELECT * FROM transactions
+       WHERE household_id = ? AND recurrence_id = ? AND type = 'expense' AND status = 'pending'
+       ORDER BY date ASC LIMIT 1`,
+      [req.householdId, rec.id]
+    );
+    if (pending) {
+      targets = [pending];
+    } else {
+      if (rec.type !== 'expense') fail(400, 'Esta recorrência é de ganho, não tem o que pagar.');
+      if (!rec.active) fail(400, 'Recorrência pausada: reative-a para gerar uma nova parcela.');
+      // Tudo em dia: adianta a próxima parcela já paga.
+      const scope = recurrenceScope(req.householdId, rec);
+      let generatedId = null;
+      try {
+        dbTransaction(() => {
+          generatedId = generateRecurrenceTx(req.householdId, rec, scope, rec.next_date, today);
+        });
+      } catch (error) {
+        if (!String(error.message).includes('UNIQUE')) throw error;
+        const existing = get(
+          'SELECT id FROM transactions WHERE household_id = ? AND recurrence_id = ? AND date = ?',
+          [req.householdId, rec.id, rec.next_date]
+        );
+        if (!existing) fail(400, 'Não foi possível gerar a próxima parcela.');
+        generatedId = existing.id;
+      }
+      const next = nextRecurrenceDate(rec.next_date, rec.frequency, rec.interval, rec.day_of_month);
+      run('UPDATE recurrences SET next_date = ?, updated_at = ? WHERE id = ?', [next, now, rec.id]);
+      const row = get('SELECT * FROM transactions WHERE id = ?', [generatedId]);
+      if (row) targets = [row];
+    }
+  } else if (Array.isArray(req.body?.transactionIds) && req.body.transactionIds.length) {
+    for (const txId of req.body.transactionIds) {
+      const row = get('SELECT * FROM transactions WHERE id = ? AND household_id = ?', [txId, req.householdId]);
+      if (!row) fail(404, 'Lançamento não encontrado.');
+      if (!canSee(row.id)) fail(403, 'Você não pode editar este lançamento.');
+      if (row.status !== 'pending') continue;
+      if (row.is_fixed !== 1 || row.type !== 'expense') fail(400, 'Só despesas fixas podem ser pagas por aqui.');
+      targets.push(row);
+    }
+  } else {
+    targets = all(
+      `SELECT t.* FROM transactions t
+       WHERE t.household_id = ? AND t.is_fixed = 1 AND t.type = 'expense' AND t.status = 'pending'
+         AND t.date BETWEEN ? AND ?
+         AND EXISTS (SELECT 1 FROM transaction_shares s WHERE s.transaction_id = t.id AND s.user_id = ?)
+       ORDER BY t.date ASC`,
+      [req.householdId, monthStart(month), monthEnd(month), req.user.id]
+    );
+  }
+
+  if (!targets.length) fail(400, 'Nenhuma despesa fixa pendente para pagar.');
+
+  let paidAmount = 0;
+  dbTransaction(() => {
+    for (const target of targets) {
+      run(
+        'UPDATE transactions SET account_id = ?, status = ?, paid_at = ?, updated_at = ? WHERE id = ?',
+        [account.id, 'paid', date, now, target.id]
+      );
+      paidAmount += Number(target.amount) || 0;
+    }
+  });
+
+  const value = round2(paidAmount);
+  res.json({
+    ok: true,
+    paidCount: targets.length,
+    paidAmount: value,
+    message: `${targets.length} despesa(s) fixa(s) paga(s) de ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value)} — valor abatido de ${account.name}.`
+  });
+}));
+
 router.get('/summary', (req, res) => {
   const month = req.query.month && /^\d{4}-\d{2}$/.test(req.query.month) ? req.query.month : todayISO().slice(0, 7);
   const fixed = all(
-    `SELECT t.id, t.description, t.amount, t.date, t.status, c.name AS categoryName, c.color AS categoryColor,
+    `SELECT t.id, t.description, t.amount, t.date, t.status, t.type, c.name AS categoryName, c.color AS categoryColor,
             a.name AS accountName
      FROM transactions t
      LEFT JOIN categories c ON c.id = t.category_id
@@ -393,10 +518,13 @@ router.get('/summary', (req, res) => {
     'SELECT * FROM recurrences WHERE household_id = ? AND active = 1 ORDER BY next_date',
     [req.householdId]
   );
+  const pending = fixed.filter((f) => f.type === 'expense' && f.status === 'pending');
   res.json({
     month,
     fixed: fixed.map((f) => ({ ...f, amount: round2(f.amount) })),
     totalFixed: round2(fixed.filter((f) => f.status !== 'canceled').reduce((sum, f) => sum + f.amount, 0)),
+    pendingFixed: round2(pending.reduce((sum, f) => sum + f.amount, 0)),
+    pendingFixedCount: pending.length,
     activeTemplates: templates.length
   });
 });

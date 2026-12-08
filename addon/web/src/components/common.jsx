@@ -147,7 +147,7 @@ export function TxRow({ tx, userId, onClick, compact = false, showAccount = true
   );
 }
 
-export function TxList({ transactions = [], userId, onSelect, emptyTitle = 'Nenhum lançamento', emptyDescription, compact = false, showAccount = true }) {
+export function TxList({ transactions = [], userId, onSelect, emptyTitle = 'Nenhum lançamento', emptyDescription, compact = false, showAccount = true, renderTrailing }) {
   if (!transactions.length) {
     return <EmptyState title={emptyTitle} description={emptyDescription} compact />;
   }
@@ -161,6 +161,7 @@ export function TxList({ transactions = [], userId, onSelect, emptyTitle = 'Nenh
           onClick={onSelect}
           compact={compact}
           showAccount={showAccount}
+          trailing={renderTrailing ? renderTrailing(tx) : null}
         />
       ))}
     </div>

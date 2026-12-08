@@ -8,10 +8,11 @@ import {
   EmptyState, IconButton, PageIntro, StatCard
 } from '../components/ui';
 import {
-  CalendarDays, Pencil, Plus, Receipt, RefreshCw, Repeat, Trash2, TrendingUp, Wallet
+  CalendarDays, Check, HandCoins, Pencil, Plus, Receipt, RefreshCw, Repeat, Trash2, TrendingUp, Wallet
 } from '../components/icons';
 import { ErrorBlock, LoadingBlock, TxList } from '../components/common';
 import { RecurrenceModal } from '../components/RecurrenceModal';
+import { PayFixedModal } from '../components/PayFixedModal';
 
 function monthlyEquivalent(recurrence) {
   const amount = Number(recurrence.amount) || 0;
@@ -29,6 +30,7 @@ export default function RecurringPage() {
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [showInactive, setShowInactive] = useState(false);
+  const [payTarget, setPayTarget] = useState(null);
 
   const { data, loading, error, reload } = useApi('/recurrences');
   const { data: summaryData, reload: reloadSummary } = useApi(`/recurrences/summary?month=${month}`);
@@ -116,6 +118,20 @@ export default function RecurringPage() {
         description="Cadastre contas recorrentes uma vez e deixe o Fluxo lançar todo mês para você."
         actions={(
           <>
+            {Number(summary.pendingFixedCount) > 0 && (
+              <Button
+                variant="secondary"
+                icon={HandCoins}
+                onClick={() => setPayTarget({
+                  kind: 'month',
+                  month,
+                  total: summary.pendingFixed,
+                  count: summary.pendingFixedCount
+                })}
+              >
+                Pagar fixas · {brl(summary.pendingFixed)}
+              </Button>
+            )}
             <Button variant="secondary" icon={RefreshCw} loading={processing} onClick={processNow}>Processar agora</Button>
             <Button icon={Plus} onClick={() => { setEditing(null); setModalOpen(true); }}>Nova recorrência</Button>
           </>
@@ -223,6 +239,21 @@ export default function RecurringPage() {
                     <small>{brl(monthlyEquivalent(recurrence))} / mês</small>
                   </span>
                   <span className="recurrence-actions">
+                    {recurrence.type === 'expense' && recurrence.active && (
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        icon={HandCoins}
+                        onClick={() => setPayTarget({
+                          kind: 'recurrence',
+                          recurrence,
+                          label: recurrence.description,
+                          total: recurrence.amount
+                        })}
+                      >
+                        Pagar
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant={recurrence.active ? 'ghost' : 'soft'}
@@ -264,6 +295,27 @@ export default function RecurringPage() {
                       .catch((err) => toast(err.message, 'error'));
                   }
                 }}
+                renderTrailing={(tx) => (
+                  tx.status === 'pending' && tx.type === 'expense' ? (
+                    <Button
+                      size="sm"
+                      variant="soft"
+                      icon={HandCoins}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setPayTarget({
+                          kind: 'transactions',
+                          ids: [tx.id],
+                          label: tx.description,
+                          total: tx.amount,
+                          count: 1
+                        });
+                      }}
+                    >
+                      Pagar
+                    </Button>
+                  ) : null
+                )}
                 emptyTitle="Nenhuma despesa fixa lançada"
                 emptyDescription="As recorrências processadas aparecem aqui."
                 compact
@@ -299,6 +351,15 @@ export default function RecurringPage() {
         categories={categories}
         members={members}
         onSaved={refresh}
+      />
+
+      <PayFixedModal
+        open={Boolean(payTarget)}
+        onClose={() => setPayTarget(null)}
+        target={payTarget}
+        accounts={accounts}
+        month={month}
+        onPaid={refresh}
       />
 
       <ConfirmDialog
