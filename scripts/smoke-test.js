@@ -700,6 +700,171 @@ function assert(cond, msg) {
   }, { Cookie: u1.cookieHeader(), ...hh });
   assert(payRepetido.status === 400, `fixa já paga não é paga duas vezes (recebido ${payRepetido.status})`);
 
+  // ---------- Transferência entre membros do espaço ----------
+  const targets0 = await u1.req('GET', '/api/accounts/transfer-targets', undefined, hh);
+  assert(
+    Array.isArray(targets0.members) && targets0.members.length === 2,
+    `destino de transferência lista os ${targets0.members?.length} membros`
+  );
+  assert(
+    !JSON.stringify(targets0).includes('balance'),
+    'destino de transferência não expõe saldos dos outros membros'
+  );
+
+  // O membro cria a própria conta bancária.
+  const accGraceRes = await u2.req('POST', '/api/accounts', { name: 'Conta da Grace', type: 'checking' }, hh);
+  const accGrace = accGraceRes.account;
+  assert(accGrace?.id, 'membro cria a própria conta');
+
+  const targets1 = await u1.req('GET', '/api/accounts/transfer-targets', undefined, hh);
+  const alvoGrace = targets1.members.find((m) => m.id === joined.user.id);
+  assert(
+    alvoGrace?.accounts.some((a) => a.id === accGrace.id) === true,
+    'conta do membro aparece como destino de transferência'
+  );
+
+  const saldoOrigemAntes = await saldoDe(account.id);
+  const saldoGraceAntes = r2(Number(
+    (await u2.req('GET', '/api/accounts', undefined, hh)).accounts.find((a) => a.id === accGrace.id).balance
+  ));
+
+  // Antes era bloqueado com 403; agora a transferência para outro membro passa.
+  const xfer = await u1.req('POST', '/api/transactions', {
+    type: 'transfer',
+    description: 'Empréstimo para Grace',
+    amount: 150,
+    date: diaDe(7),
+    accountId: account.id,
+    transferAccountId: accGrace.id,
+    status: 'paid'
+  }, hh);
+  assert(xfer.transactions?.length === 1, 'transferência para conta de outro membro criada');
+
+  const listaGrace = await u2.req('GET', '/api/transactions?limit=200', undefined, hh);
+  assert(
+    (listaGrace.transactions || []).some((t) => t.description === 'Empréstimo para Grace'),
+    'quem recebe a transferência vê o lançamento na própria lista'
+  );
+
+  const saldoGraceDepois = r2(Number(
+    (await u2.req('GET', '/api/accounts', undefined, hh)).accounts.find((a) => a.id === accGrace.id).balance
+  ));
+  const saldoOrigemDepois = await saldoDe(account.id);
+  assert(
+    r2(saldoGraceDepois - saldoGraceAntes) === 150,
+    `conta do destinatário creditada em R$ 150 (recebeu ${saldoGraceAntes} -> ${saldoGraceDepois})`
+  );
+  assert(
+    r2(saldoOrigemDepois - saldoOrigemAntes) === -150,
+    `conta de origem debitada em R$ 150 (recebeu ${saldoOrigemAntes} -> ${saldoOrigemDepois})`
+  );
+
+  // A origem continua restrita às contas do próprio usuário.
+  const stealXfer = await rawReq('POST', '/api/transactions', {
+    type: 'transfer', description: 'Tentativa de origem alheia', amount: 10, date: diaDe(7),
+    accountId: accGrace.id, transferAccountId: account.id, status: 'paid'
+  }, { Cookie: u1.cookieHeader(), ...hh });
+  assert(stealXfer.status === 403, `origem de outro membro continua bloqueada (recebeu ${stealXfer.status})`);
+
+  // ---------- Acerto que move o dinheiro de verdade ----------
+  const acertosMembro = await u2.req('GET', `/api/settlements?month=${MES}`, undefined, hh);
+  const pendencia = (acertosMembro.balances || []).find(
+    (b) => b.fromUserId === joined.user.id && b.toUserId === demo.user.id
+  );
+  assert(
+    pendencia && Number(pendencia.amount) > 0,
+    `acerto mostra quanto o membro deve (recebeu ${pendencia?.amount})`
+  );
+  const valorAcerto = r2(Number(pendencia.amount));
+
+  const gAntesAcerto = saldoGraceDepois;
+  const oAntesAcerto = await saldoDe(account.id);
+
+  const acerto = await u2.req('POST', '/api/settlements', {
+    toUserId: demo.user.id,
+    amount: valorAcerto,
+    date: diaDe(8),
+    notes: 'Pix do acerto',
+    fromAccountId: accGrace.id,
+    toAccountId: account.id
+  }, hh);
+  assert(acerto.transactionId, 'acerto criou o lançamento de transferência');
+
+  const gDepoisAcerto = r2(Number(
+    (await u2.req('GET', '/api/accounts', undefined, hh)).accounts.find((a) => a.id === accGrace.id).balance
+  ));
+  const oDepoisAcerto = await saldoDe(account.id);
+  assert(
+    r2(gDepoisAcerto - gAntesAcerto) === -valorAcerto,
+    `valor saiu da conta de quem pagou (${gAntesAcerto} -> ${gDepoisAcerto})`
+  );
+  assert(
+    r2(oDepoisAcerto - oAntesAcerto) === valorAcerto,
+    `valor caiu na conta de quem recebeu (${oAntesAcerto} -> ${oDepoisAcerto})`
+  );
+
+  const listaU1 = await u1.req('GET', '/api/transactions?limit=200', undefined, hh);
+  const txAcerto = (listaU1.transactions || []).find((t) => t.id === acerto.transactionId);
+  assert(txAcerto, 'quem recebeu o acerto vê a transferência no histórico');
+
+  const histAcerto = await u1.req('GET', `/api/settlements?month=${MES}`, undefined, hh);
+  const entryAcerto = (histAcerto.history || []).find((h) => h.id === acerto.id);
+  assert(
+    entryAcerto?.fromAccountName && entryAcerto?.toAccountName,
+    `histórico do acerto mostra as contas (${entryAcerto?.fromAccountName} -> ${entryAcerto?.toAccountName})`
+  );
+  assert(
+    !(histAcerto.balances || []).some(
+      (b) => b.fromUserId === joined.user.id && b.toUserId === demo.user.id
+    ),
+    'acerto com transferência zera a pendência entre os dois'
+  );
+
+  // Validações do acerto com contas.
+  const soOrigem = await rawReq('POST', '/api/settlements', {
+    toUserId: demo.user.id, amount: 10, date: HOJE, fromAccountId: accGrace.id
+  }, { Cookie: u2.cookieHeader(), ...hh });
+  assert(soOrigem.status === 400, `conta só de origem é recusada (recebeu ${soOrigem.status})`);
+
+  const contaErrada = await rawReq('POST', '/api/settlements', {
+    toUserId: demo.user.id, amount: 10, date: HOJE,
+    fromAccountId: accGrace.id, toAccountId: accGrace.id
+  }, { Cookie: u2.cookieHeader(), ...hh });
+  assert(
+    contaErrada.status === 400,
+    `conta de destino que não pertence ao recebedor é recusada (recebeu ${contaErrada.status})`
+  );
+
+  const cartaoAcerto = (await u1.req('GET', '/api/accounts', undefined, hh)).accounts
+    .find((a) => a.type === 'credit_card');
+  if (cartaoAcerto) {
+    const comCartao = await rawReq('POST', '/api/settlements', {
+      toUserId: demo.user.id, amount: 10, date: HOJE,
+      fromAccountId: cartaoAcerto.id, toAccountId: accGrace.id
+    }, { Cookie: u1.cookieHeader(), ...hh });
+    assert(comCartao.status === 400, `cartão de crédito recusado no acerto (recebeu ${comCartao.status})`);
+  }
+
+  // Remover o acerto estorna a transferência junto.
+  await u2.req('DELETE', `/api/settlements/${acerto.id}`, undefined, hh);
+  const gAposRemover = r2(Number(
+    (await u2.req('GET', '/api/accounts', undefined, hh)).accounts.find((a) => a.id === accGrace.id).balance
+  ));
+  const oAposRemover = await saldoDe(account.id);
+  assert(
+    r2(gAposRemover - gDepoisAcerto) === valorAcerto,
+    `remover o acerto devolve o valor na conta de quem pagou (${gDepoisAcerto} -> ${gAposRemover})`
+  );
+  assert(
+    r2(oAposRemover - oDepoisAcerto) === -valorAcerto,
+    `remover o acerto estorna na conta de quem recebeu (${oDepoisAcerto} -> ${oAposRemover})`
+  );
+  const histRemovido = await u1.req('GET', `/api/settlements?month=${MES}`, undefined, hh);
+  assert(
+    !(histRemovido.history || []).some((h) => h.id === acerto.id),
+    'acerto removido do histórico'
+  );
+
   console.log('\nTodos os testes passaram.');
 })().catch((err) => {
   console.error('\nERRO:', err.message);
