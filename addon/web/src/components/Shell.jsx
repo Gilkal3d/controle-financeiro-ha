@@ -50,7 +50,7 @@ const ROUTE_META = {
   recurring: { title: 'Despesas fixas', month: true },
   budgets: { title: 'Orçamentos', month: true },
   reports: { title: 'Relatórios', month: true },
-  shared: { title: 'Acertos', month: false },
+  shared: { title: 'Acertos', month: true },
   settings: { title: 'Configurações', month: false }
 };
 

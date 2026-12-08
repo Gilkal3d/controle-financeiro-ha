@@ -247,7 +247,7 @@ function buildReport({ householdId, userId, month = currentMonth(), scope = 'me'
   const futureCommitted = round2(cards.reduce((sum, a) => sum + (a.futureCommitted || 0), 0));
   const cardDebt = round2(cards.reduce((sum, a) => sum + Math.max(0, -a.balance), 0));
 
-  const balances = computeSharedBalances(householdId);
+  const balances = computeSharedBalances(householdId, month);
   const mine = balances.filter((b) => b.fromUserId === userId || b.toUserId === userId);
   const iOwe = round2(mine.filter((b) => b.fromUserId === userId).reduce((sum, b) => sum + b.amount, 0));
   const owedToMe = round2(mine.filter((b) => b.toUserId === userId).reduce((sum, b) => sum + b.amount, 0));

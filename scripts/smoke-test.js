@@ -11,6 +11,16 @@ const path = require('node:path');
 
 const BASE = process.env.BASE || 'http://localhost:3100';
 
+// Acertos e relatórios filtram por mês, então o teste precisa viver no mesmo
+// mês das transações. Datas derivadas do mês corrente em hora local (igual ao
+// todayISO do servidor) e limitadas ao dia de hoje, para não gerar data futura.
+const agora = new Date();
+const pad2 = (n) => String(n).padStart(2, '0');
+const HOJE = `${agora.getFullYear()}-${pad2(agora.getMonth() + 1)}-${pad2(agora.getDate())}`;
+const MES = HOJE.slice(0, 7);
+const DIA_HOJE = Number(HOJE.slice(8, 10));
+const diaDe = (dia) => `${MES}-${pad2(Math.min(dia, DIA_HOJE))}`;
+
 function makeClient() {
   const jar = new Map();
   return {
@@ -96,7 +106,7 @@ function assert(cond, msg) {
     type: 'expense',
     description: 'Conta de luz dividida',
     amount: 120,
-    date: '2026-12-05',
+    date: diaDe(5),
     accountId: account.id,
     visibility: 'shared',
     participantIds: [demo.user.id, joined.user.id],
@@ -110,11 +120,11 @@ function assert(cond, msg) {
   assert(sharedTx, 'usuário 2 vê a despesa compartilhada');
 
   // Acertos: usuário 1 pagou R$ 120 e divide 50/50 → usuário 2 deve R$ 60
-  const settlements = await u1.req('GET', '/api/settlements', undefined, hh);
+  const settlements = await u1.req('GET', `/api/settlements?month=${MES}`, undefined, hh);
   const summary = settlements.summary || settlements;
   console.log('  acertos:', JSON.stringify(summary));
 
-  const dash = await u1.req('GET', '/api/reports/dashboard?month=2026-12&scope=space', undefined, hh);
+  const dash = await u1.req('GET', `/api/reports/dashboard?month=${MES}&scope=space`, undefined, hh);
   const owed = dash.shared?.summary ?? dash.shared ?? {};
   console.log('  compartilhado:', JSON.stringify(owed));
   assert(
@@ -122,11 +132,37 @@ function assert(cond, msg) {
     'usuário 1 tem R$ 60 a receber no acerto'
   );
 
-  const dash2 = await u2.req('GET', '/api/reports/dashboard?month=2026-12&scope=me', undefined, hh);
+  const dash2 = await u2.req('GET', `/api/reports/dashboard?month=${MES}&scope=me`, undefined, hh);
   const owed2 = dash2.shared?.summary ?? dash2.shared ?? {};
   assert(
     Number(owed2.iOwe ?? 0) === 60 || Number(owed2.net ?? 0) === -60,
     'usuário 2 deve R$ 60 no acerto'
+  );
+
+  // ---------- Acerto mês a mês ----------
+  // Uma parcela que vence em outro mês não pode entrar no saldo do mês corrente.
+  const [anoAtual, mesNum] = MES.split('-').map(Number);
+  const mesAnterior = mesNum === 1 ? `${anoAtual - 1}-12` : `${anoAtual}-${pad2(mesNum - 1)}`;
+  await u1.req('POST', '/api/transactions', {
+    type: 'expense',
+    description: 'Parcela do mes passado',
+    amount: 40,
+    date: `${mesAnterior}-15`,
+    accountId: account.id,
+    visibility: 'shared',
+    participantIds: [demo.user.id, joined.user.id],
+    status: 'pending'
+  }, hh);
+
+  const soEsteMes = await u1.req('GET', `/api/settlements?month=${MES}`, undefined, hh);
+  assert(
+    Number(soEsteMes.summary?.owedToMe) === 60,
+    `mês corrente não soma parcela de outro mês (recebeu ${soEsteMes.summary?.owedToMe})`
+  );
+  const mesPassado = await u1.req('GET', `/api/settlements?month=${mesAnterior}`, undefined, hh);
+  assert(
+    Number(mesPassado.summary?.owedToMe) === 20,
+    `mês anterior mostra só a parcela de R$ 20,00 (recebeu ${mesPassado.summary?.owedToMe})`
   );
 
   // ---------- Escopo "espaço inteiro" sem divisão ----------
@@ -136,7 +172,7 @@ function assert(cond, msg) {
     type: 'expense',
     description: 'Mercado da família',
     amount: 300,
-    date: '2026-12-06',
+    date: diaDe(6),
     accountId: account.id,
     visibility: 'shared',
     participantIds: [demo.user.id, joined.user.id],
@@ -160,7 +196,7 @@ function assert(cond, msg) {
     'filtro "espaço inteiro" encontra o lançamento'
   );
 
-  const dashAfter = await u1.req('GET', '/api/reports/dashboard?month=2026-12&scope=space', undefined, hh);
+  const dashAfter = await u1.req('GET', `/api/reports/dashboard?month=${MES}&scope=space`, undefined, hh);
   const owedAfter = dashAfter.shared?.summary ?? dashAfter.shared ?? {};
   assert(
     Number(owedAfter.owedToMe ?? 0) === 60 || Number(owedAfter.net ?? 0) === 60,
@@ -197,7 +233,7 @@ function assert(cond, msg) {
     type: 'expense',
     description: 'Segredo do usuario 1',
     amount: 10,
-    date: '2026-12-06',
+    date: diaDe(6),
     accountId: account.id,
     visibility: 'personal',
     participantIds: [demo.user.id],
@@ -220,14 +256,14 @@ function assert(cond, msg) {
     type: 'expense',
     description: '=SUM(A1:A2)+cmd|calc',
     amount: 5,
-    date: '2026-12-07',
+    date: diaDe(7),
     accountId: account.id,
     visibility: 'personal',
     participantIds: [demo.user.id],
     status: 'paid'
   }, hh);
   assert(evilTx.transactions?.length === 1, 'despesa com descrição-hostil criada');
-  const csvRes = await fetch(`${BASE}/api/reports/export.csv?month=2026-12`, {
+  const csvRes = await fetch(`${BASE}/api/reports/export.csv?month=${MES}`, {
     headers: { Cookie: u1.cookieHeader() }
   });
   const csvText = await csvRes.text();
@@ -237,9 +273,9 @@ function assert(cond, msg) {
   // 4) Token do Home Assistant: somente no cabeçalho Authorization
   const tok = await u1.req('POST', '/api/ha/tokens', { name: 'Smoke Token' }, hh);
   assert(typeof tok.token === 'string' && tok.token.startsWith('cfn_'), 'token de API criado');
-  const viaQuery = await rawReq('GET', `/api/public/ha/summary?month=2026-12&token=${tok.token}`);
+  const viaQuery = await rawReq('GET', `/api/public/ha/summary?month=${MES}&token=${tok.token}`);
   assert(viaQuery.status === 401, `token na query string é recusado (recebeu ${viaQuery.status})`);
-  const viaHeader = await rawReq('GET', '/api/public/ha/summary?month=2026-12', undefined, {
+  const viaHeader = await rawReq('GET', `/api/public/ha/summary?month=${MES}`, undefined, {
     Authorization: `Bearer ${tok.token}`
   });
   assert(viaHeader.ok, 'token no cabeçalho Authorization é aceito');
@@ -268,12 +304,12 @@ function assert(cond, msg) {
   assert(acc2Id, 'conta compartilhada criada');
   await u1.req('POST', '/api/transactions', {
     type: 'expense', description: 'Lancamento u1 na conta', amount: 1,
-    date: '2026-12-08', accountId: acc2Id, visibility: 'personal',
+    date: diaDe(8), accountId: acc2Id, visibility: 'personal',
     participantIds: [demo.user.id], status: 'paid'
   }, hh);
   await u2.req('POST', '/api/transactions', {
     type: 'expense', description: 'Lancamento u2 na conta', amount: 2,
-    date: '2026-12-08', accountId: acc2Id, visibility: 'personal',
+    date: diaDe(8), accountId: acc2Id, visibility: 'personal',
     participantIds: [joined.user.id], status: 'paid'
   }, hh);
 
@@ -304,7 +340,7 @@ function assert(cond, msg) {
   // 7) Limite de tamanho de campos de texto
   const bigText = await rawReq('POST', '/api/transactions', {
     type: 'expense', description: 'x'.repeat(1500), amount: 1,
-    date: '2026-12-09', accountId: acc2Id, visibility: 'personal',
+    date: diaDe(9), accountId: acc2Id, visibility: 'personal',
     participantIds: [demo.user.id], status: 'paid'
   }, { Cookie: u1.cookieHeader(), ...hh });
   assert(bigText.status === 400, `texto acima de 1000 caracteres rejeitado (recebeu ${bigText.status})`);
@@ -442,8 +478,7 @@ function assert(cond, msg) {
   }
 
   // ---------- Recorrências com escopo (espaço inteiro / só para mim) ----------
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const acertosAntes = await u2.req('GET', '/api/settlements', undefined, hh);
+  const acertosAntes = await u2.req('GET', `/api/settlements?month=${MES}`, undefined, hh);
   const antes = acertosAntes.summary || acertosAntes;
 
   const recSpace = await u1.req('POST', '/api/recurrences', {
@@ -451,7 +486,7 @@ function assert(cond, msg) {
     amount: 120,
     type: 'expense',
     frequency: 'monthly',
-    startDate: todayIso,
+    startDate: HOJE,
     accountId: account.id,
     visibility: 'shared',
     participantIds: [demo.user.id, joined.user.id],
@@ -464,7 +499,7 @@ function assert(cond, msg) {
     amount: 200,
     type: 'expense',
     frequency: 'monthly',
-    startDate: todayIso,
+    startDate: HOJE,
     accountId: account.id,
     visibility: 'shared',
     participantIds: [demo.user.id, joined.user.id],
@@ -480,7 +515,7 @@ function assert(cond, msg) {
     amount: 50,
     type: 'expense',
     frequency: 'monthly',
-    startDate: todayIso,
+    startDate: HOJE,
     accountId: account.id,
     visibility: 'personal',
     participantIds: [demo.user.id],
@@ -494,7 +529,7 @@ function assert(cond, msg) {
     amount: 90,
     type: 'expense',
     frequency: 'monthly',
-    startDate: todayIso,
+    startDate: HOJE,
     accountId: account.id,
     visibility: 'shared',
     participantIds: [demo.user.id, joined.user.id]
@@ -509,7 +544,7 @@ function assert(cond, msg) {
     amount: 100,
     type: 'expense',
     frequency: 'monthly',
-    startDate: todayIso,
+    startDate: HOJE,
     accountId: account.id,
     visibility: 'shared',
     participantIds: [demo.user.id, joined.user.id],
@@ -558,7 +593,7 @@ function assert(cond, msg) {
     'filtro "espaço inteiro" encontra o lançamento gerado'
   );
 
-  const acertosDepois = await u2.req('GET', '/api/settlements', undefined, hh);
+  const acertosDepois = await u2.req('GET', `/api/settlements?month=${MES}`, undefined, hh);
   const depois = acertosDepois.summary || acertosDepois;
   assert(
     Number(depois.iOwe ?? 0) === Number(antes.iOwe ?? 0) + 145,

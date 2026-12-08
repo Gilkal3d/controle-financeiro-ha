@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { useUi } from '../context/UiContext';
 import { useApi } from '../hooks/useApi';
 import { api } from '../lib/api';
-import { brl, formatDate } from '../lib/format';
+import { brl, formatDate, monthLabel } from '../lib/format';
 import {
   Avatar, AvatarGroup, Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState,
   IconButton, PageIntro, StatCard
@@ -22,7 +22,7 @@ export default function SharedPage() {
   const [deleting, setDeleting] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
-  const { data, loading, error, reload } = useApi('/settlements');
+  const { data, loading, error, reload } = useApi(`/settlements?month=${month}`);
   const { data: sharedTxData, reload: reloadSharedTx } = useApi(`/transactions?month=${month}&shared=1&limit=10`);
 
   const balances = data?.balances || [];
@@ -75,14 +75,14 @@ export default function SharedPage() {
       />
 
       <div className="stat-grid stat-grid-4">
-        <StatCard label="Você deve" value={brl(summary.iOwe)} icon={HandCoins} tone="expense" hint="Para outros membros" />
-        <StatCard label="Tem a receber" value={brl(summary.owedToMe)} icon={Receipt} tone="income" hint="De outros membros" />
+        <StatCard label="Você deve" value={brl(summary.iOwe)} icon={HandCoins} tone="expense" hint={`Em ${monthLabel(month)}`} />
+        <StatCard label="Tem a receber" value={brl(summary.owedToMe)} icon={Receipt} tone="income" hint={`Em ${monthLabel(month)}`} />
         <StatCard
           label="Saldo dos acertos"
           value={brl(summary.net)}
           icon={HandCoins}
           tone={summary.net < 0 ? 'expense' : 'accent'}
-          hint={summary.net < 0 ? 'Você está devendo no total' : 'Você tem mais a receber'}
+          hint={summary.net < 0 ? 'Você está devendo neste mês' : 'Você tem mais a receber neste mês'}
         />
         <StatCard label="Pessoas no espaço" value={members.length} icon={Users} hint="Compartilhando despesas" />
       </div>
@@ -91,7 +91,7 @@ export default function SharedPage() {
         <Card>
           <CardHeader
             title="Quem deve para quem"
-            subtitle="Saldo consolidado considerando despesas compartilhadas e acertos"
+            subtitle={`Saldo de ${monthLabel(month)} · só as parcelas e os acertos deste mês`}
             action={<Badge tone={balances.length ? 'warning' : 'positive'}>{balances.length ? `${balances.length} pendência(s)` : 'Tudo acertado'}</Badge>}
           />
           {balances.length ? (
@@ -162,7 +162,10 @@ export default function SharedPage() {
         </Card>
 
         <Card>
-          <CardHeader title="Histórico de acertos" subtitle="Pagamentos já registrados entre vocês" />
+          <CardHeader
+            title="Histórico de acertos"
+            subtitle={`Pagamentos registrados em ${monthLabel(month)}`}
+          />
           {history.length ? (
             <div className="settlement-list">
               {history.map((entry) => {
@@ -185,7 +188,7 @@ export default function SharedPage() {
           ) : (
             <EmptyState
               icon={HandCoins}
-              title="Nenhum acerto registrado"
+              title="Nenhum acerto neste mês"
               description="Use “Registrar acerto” quando alguém pagar a parte do outro."
               compact
             />

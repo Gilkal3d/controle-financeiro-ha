@@ -2,7 +2,7 @@
 
 const express = require('express');
 const { all, get, run } = require('../db');
-const { uid, todayISO, isValidDate, round2 } = require('../utils');
+const { uid, todayISO, isValidDate, isValidMonth, currentMonth, monthStart, monthEnd, round2 } = require('../utils');
 const { asyncRoute, fail, isMember, getMembers, computeSharedBalances } = require('../helpers');
 
 const router = express.Router();
@@ -11,16 +11,18 @@ const { requireAuth, requireHousehold } = require('../auth');
 router.use(requireAuth, requireHousehold);
 
 router.get('/', (req, res) => {
-  const balances = computeSharedBalances(req.householdId);
+  // Acerto mês a mês: por padrão olha o mês atual. ?month=YYYY-MM navega.
+  const month = isValidMonth(req.query.month) ? req.query.month : currentMonth();
+  const balances = computeSharedBalances(req.householdId, month);
   const history = all(
     `SELECT s.*, fu.name AS fromName, fu.avatar_color AS fromColor, tu.name AS toName, tu.avatar_color AS toColor
      FROM settlements s
      JOIN users fu ON fu.id = s.from_user_id
      JOIN users tu ON tu.id = s.to_user_id
-     WHERE s.household_id = ?
+     WHERE s.household_id = ? AND s.date >= ? AND s.date <= ?
      ORDER BY s.date DESC, s.created_at DESC
      LIMIT 100`,
-    [req.householdId]
+    [req.householdId, monthStart(month), monthEnd(month)]
   ).map((s) => ({
     id: s.id,
     fromUserId: s.from_user_id,
@@ -40,6 +42,7 @@ router.get('/', (req, res) => {
   const owedToMe = round2(mine.filter((b) => b.toUserId === req.user.id).reduce((sum, b) => sum + b.amount, 0));
 
   res.json({
+    month,
     balances,
     mine,
     summary: { iOwe, owedToMe, net: round2(owedToMe - iOwe) },

@@ -2,7 +2,7 @@
 
 const crypto = require('node:crypto');
 const { all, get, run } = require('./db');
-const { uid, round2, splitEqual, currentMonth } = require('./utils');
+const { uid, round2, splitEqual, currentMonth, isValidMonth, monthStart, monthEnd } = require('./utils');
 
 class HttpError extends Error {
   constructor(status, message, details) {
@@ -319,7 +319,20 @@ function getCardStats(account, month) {
   };
 }
 
-function computeSharedBalances(householdId) {
+/**
+ * Saldo entre os membros ("quem deve para quem").
+ *
+ * Quando `month` é informado, o acerto é feito mês a mês: entram apenas as
+ * despesas compartilhadas e os acertos daquele mês. Compra parcelada vira uma
+ * transação por parcela, então assim o valor exibido é só a soma das parcelas
+ * que vencem no mês — e não o valor total da compra.
+ *
+ * Sem `month` (ou mês inválido), o saldo é acumulado de todos os tempos.
+ */
+function computeSharedBalances(householdId, month) {
+  const scoped = isValidMonth(month);
+  const from = scoped ? monthStart(month) : null;
+  const to = scoped ? monthEnd(month) : null;
   const debts = all(
     `SELECT s.user_id AS debtorId, du.name AS debtorName, du.avatar_color AS debtorColor,
             t.user_id AS creditorId, cu.name AS creditorName, cu.avatar_color AS creditorColor,
@@ -330,12 +343,17 @@ function computeSharedBalances(householdId) {
      JOIN users cu ON cu.id = t.user_id
      WHERE t.household_id = ? AND t.type = 'expense' AND t.visibility = 'shared'
        AND t.status != 'canceled' AND s.user_id != t.user_id
+       ${scoped ? 'AND t.date >= ? AND t.date <= ?' : ''}
      GROUP BY s.user_id, t.user_id`,
-    [householdId]
+    scoped ? [householdId, from, to] : [householdId]
   );
   const settlements = all(
-    'SELECT from_user_id AS fromId, to_user_id AS toId, SUM(amount) AS amount FROM settlements WHERE household_id = ? GROUP BY from_user_id, to_user_id',
-    [householdId]
+    `SELECT from_user_id AS fromId, to_user_id AS toId, SUM(amount) AS amount
+     FROM settlements
+     WHERE household_id = ?
+       ${scoped ? 'AND date >= ? AND date <= ?' : ''}
+     GROUP BY from_user_id, to_user_id`,
+    scoped ? [householdId, from, to] : [householdId]
   );
   const net = new Map();
   const key = (a, b) => `${a}|${b}`;
