@@ -2,6 +2,10 @@
 
 Controle financeiro completo para a sua casa: múltiplos usuários, despesas pessoais e compartilhadas, cartões e faturas, despesas fixas, orçamentos e relatórios — com dados 100% locais.
 
+## Novidades na 1.1.1
+
+- **Painel visível para todos os usuários do Home Assistant**: o item **Controle Financeiro** no menu lateral agora aparece também para quem **não é administrador** do HA (`panel_admin: false`). Cada pessoa continua fazendo login com a **própria conta do sistema** — liberar o painel não dá acesso a nada sem senha.
+
 ## Novidades na 1.1.0
 
 - **Transferência para outro membro**: em **Novo lançamento → Transferência**, o seletor **Transferir para** escolhe a pessoa e uma das contas bancárias cadastradas dela. Quem recebe passa a ver o lançamento na própria lista.
@@ -19,7 +23,7 @@ Controle financeiro completo para a sua casa: múltiplos usuários, despesas pes
 
 1. Adicione este repositório em **Configuração → Add-ons → Repositórios**.
 2. Instale o **Controle Financeiro** e clique em **Iniciar**.
-3. Abra **ABRIR WEB UI** (o acesso pelo painel é automático via ingress; nenhuma porta precisa ser aberta).
+3. Abra **ABRIR WEB UI** (o acesso pelo painel é automático via ingress; nenhuma porta precisa ser aberta). O painel no menu lateral é mostrado para **todos os usuários do HA**, administrador ou não — cada um entra com a própria conta do sistema.
 
 ## Primeiro acesso e múltiplos usuários
 
