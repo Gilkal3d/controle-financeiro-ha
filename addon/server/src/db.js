@@ -180,7 +180,8 @@ db.exec(`
     date TEXT NOT NULL,
     notes TEXT,
     created_by TEXT NOT NULL REFERENCES users(id),
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    transaction_id TEXT REFERENCES transactions(id) ON DELETE CASCADE
   );
   CREATE INDEX IF NOT EXISTS idx_settlements_household ON settlements(household_id, date);
 
@@ -218,6 +219,11 @@ if (!userColumns.some((column) => column.name === 'must_change_password')) {
 const recurrenceColumns = db.prepare('PRAGMA table_info(recurrences)').all();
 if (!recurrenceColumns.some((column) => column.name === 'share_values')) {
   db.exec('ALTER TABLE recurrences ADD COLUMN share_values TEXT');
+}
+// Migração v5: acerto ligado ao lançamento que realmente move o valor entre contas.
+const settlementColumns = db.prepare('PRAGMA table_info(settlements)').all();
+if (!settlementColumns.some((column) => column.name === 'transaction_id')) {
+  db.exec('ALTER TABLE settlements ADD COLUMN transaction_id TEXT REFERENCES transactions(id) ON DELETE CASCADE');
 }
 
 const version = db.prepare('PRAGMA user_version').get().user_version;

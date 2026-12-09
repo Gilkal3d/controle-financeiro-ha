@@ -7,8 +7,8 @@ const {
   invoiceMonthFor, dueDateForInvoice, addMonthsToDate
 } = require('../utils');
 const {
-  asyncRoute, fail, assertAccount, assertCategory, assertMember, isMember,
-  createShares, getMembers, txSelect, hydrateTransactions
+  asyncRoute, fail, assertAccount, assertDestinationAccount, assertCategory, assertMember, isMember,
+  createShares, createViewers, getMembers, txSelect, hydrateTransactions
 } = require('../helpers');
 
 const router = express.Router();
@@ -193,7 +193,7 @@ router.post('/', asyncRoute(async (req, res) => {
   let transferAccount = null;
   if (type === 'transfer') {
     if (!req.body?.transferAccountId) fail(400, 'Informe a conta de destino.');
-    transferAccount = assertAccount(req.householdId, req.body.transferAccountId, req.user.id);
+    transferAccount = assertDestinationAccount(req.householdId, req.body.transferAccountId);
     if (transferAccount.id === account.id) fail(400, 'As contas de origem e destino devem ser diferentes.');
   }
 
@@ -241,6 +241,8 @@ router.post('/', asyncRoute(async (req, res) => {
         id, amount, normalized.visibility, payerId,
         normalized.participantIds, req.body?.shares
       );
+      // Transferência para outro membro: quem recebe passa a ver o lançamento.
+      if (transferAccount) createViewers(id, [payerId, transferAccount.owner_user_id]);
       createdIds.push(id);
     }
   });
@@ -272,9 +274,10 @@ router.put('/:id', asyncRoute(async (req, res) => {
   assertCategory(req.householdId, categoryId, type === 'expense' ? 'expense' : type === 'income' ? 'income' : null);
 
   let transferAccountId = req.body?.transferAccountId !== undefined ? req.body.transferAccountId : row.transfer_account_id;
+  let transferAccount = null;
   if (type === 'transfer') {
     if (!transferAccountId) fail(400, 'Informe a conta de destino.');
-    const transferAccount = assertAccount(req.householdId, transferAccountId, req.user.id);
+    transferAccount = assertDestinationAccount(req.householdId, transferAccountId);
     if (transferAccount.id === account.id) fail(400, 'As contas devem ser diferentes.');
     transferAccountId = transferAccount.id;
   } else {
@@ -314,6 +317,8 @@ router.put('/:id', asyncRoute(async (req, res) => {
     );
     run('DELETE FROM transaction_shares WHERE transaction_id = ?', [row.id]);
     createShares(row.id, amount, normalized.visibility, payerId, normalized.participantIds, req.body?.shares);
+    // Transferência para outro membro: quem recebe passa a ver o lançamento.
+    if (transferAccount) createViewers(row.id, [payerId, transferAccount.owner_user_id]);
   });
 
   const updated = visibleTransaction(row.id, req.householdId, req.user.id);

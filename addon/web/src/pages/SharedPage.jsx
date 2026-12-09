@@ -175,7 +175,13 @@ export default function SharedPage() {
                     <span className="settlement-icon"><HandCoins size={16} /></span>
                     <span className="settlement-main">
                       <strong>{entry.fromName} pagou {entry.toName}</strong>
-                      <small>{formatDate(entry.date)}{entry.notes ? ` · ${entry.notes}` : ''}</small>
+                      <small>
+                        {formatDate(entry.date)}
+                        {entry.fromAccountName && entry.toAccountName
+                          ? ` · ${entry.fromAccountName} → ${entry.toAccountName}`
+                          : ''}
+                        {entry.notes ? ` · ${entry.notes}` : ''}
+                      </small>
                     </span>
                     <strong className="settlement-amount">{brl(entry.amount)}</strong>
                     {canDelete && (
@@ -202,8 +208,9 @@ export default function SharedPage() {
           <strong>Privacidade e divisão</strong>
           <p>
             Lançamentos pessoais ficam visíveis apenas para quem os criou. Ao compartilhar, cada pessoa vê a sua
-            parte do valor, e o Fluxo calcula automaticamente quem deve para quem. Acertos não movimentam suas
-            contas: servem apenas para quitar o saldo entre os membros.
+            parte do valor, e o Fluxo calcula automaticamente quem deve para quem. Ao registrar um acerto você
+            pode escolher as contas: o valor sai da conta de quem pagou e cai na conta de quem recebeu, ficando
+            no histórico das duas pessoas.
           </p>
         </div>
       </Card>
@@ -224,7 +231,9 @@ export default function SharedPage() {
         danger
         title="Remover acerto"
         confirmLabel="Remover"
-        message={`O acerto de ${brl(deleting?.amount || 0)} entre ${deleting?.fromName || ''} e ${deleting?.toName || ''} será removido. O saldo entre vocês será recalculado.`}
+        message={deleting?.transactionId
+          ? `O acerto de ${brl(deleting.amount || 0)} entre ${deleting.fromName || ''} e ${deleting.toName || ''} será removido, junto com a transferência entre as contas. O saldo entre vocês será recalculado.`
+          : `O acerto de ${brl(deleting?.amount || 0)} entre ${deleting?.fromName || ''} e ${deleting?.toName || ''} será removido. O saldo entre vocês será recalculado.`}
       />
     </div>
   );

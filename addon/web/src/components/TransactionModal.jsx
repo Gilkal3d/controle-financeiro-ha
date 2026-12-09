@@ -30,6 +30,7 @@ function emptyForm(user) {
     date: todayISO(),
     accountId: '',
     transferAccountId: '',
+    transferToUserId: '',
     categoryId: '',
     status: 'paid',
     notes: '',
@@ -62,6 +63,7 @@ function formFromTransaction(tx, user, members) {
     date: tx.date,
     accountId: tx.account?.id || '',
     transferAccountId: tx.transferAccountId || '',
+    transferToUserId: '',
     categoryId: tx.category?.id || '',
     status: tx.status === 'canceled' ? 'pending' : tx.status,
     notes: tx.notes || '',
@@ -90,6 +92,7 @@ export function TransactionModal() {
   const { data: accountsData } = useApi(open ? `/accounts?month=${month}` : null, { skip: !open });
   const { data: categoriesData } = useApi(open ? '/categories' : null, { skip: !open });
   const { data: householdData } = useApi(open ? '/households/current' : null, { skip: !open });
+  const { data: targetsData } = useApi(open ? '/accounts/transfer-targets' : null, { skip: !open });
 
   const accounts = accountsData?.accounts || [];
   const categories = categoriesData?.categories || [];
@@ -100,12 +103,18 @@ export function TransactionModal() {
       initializedRef.current = null;
       return;
     }
-    if (!accountsData || !categoriesData || !householdData) return;
+    if (!accountsData || !categoriesData || !householdData || !targetsData) return;
     const key = editing?.id || 'new';
     if (initializedRef.current === key) return;
     initializedRef.current = key;
     if (editing) {
-      setForm(formFromTransaction(editing, user, members));
+      const next = formFromTransaction(editing, user, members);
+      // Descobre a quem pertence a conta de destino para marcar o seletor de pessoa.
+      const owner = (targetsData.members || []).find((member) =>
+        member.accounts.some((account) => account.id === next.transferAccountId)
+      );
+      next.transferToUserId = owner ? owner.id : '';
+      setForm(next);
     } else {
       const base = emptyForm(user);
       const firstAccount = accounts.find((a) => a.type !== 'credit_card') || accounts[0];
@@ -120,11 +129,25 @@ export function TransactionModal() {
     setError('');
     setDeleteScope(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editing?.id, accountsData, categoriesData, householdData]);
+  }, [open, editing?.id, accountsData, categoriesData, householdData, targetsData]);
 
   const kind = form.type === 'income' ? 'income' : 'expense';
   const visibleCategories = categories.filter((category) => category.kind === kind);
   const account = accounts.find((a) => a.id === form.accountId);
+
+  // Transferência: escolher a pessoa e depois uma das contas cadastradas dela.
+  const transferMembers = (targetsData?.members || []).filter(
+    (member) => member.id !== user?.id && member.accounts.length > 0
+  );
+  const transferTarget = (targetsData?.members || []).find((member) => member.id === form.transferToUserId);
+  const destinationOptions = form.transferToUserId
+    ? (transferTarget?.accounts || [])
+    : accounts;
+  const visibleDestinations = destinationOptions.filter((a) => a.id !== form.accountId);
+  const changeTransferTarget = (memberId) => {
+    setForm((prev) => ({ ...prev, transferToUserId: memberId, transferAccountId: '' }));
+  };
+
   const participants = useMemo(() => {
     const ids = [...new Set([form.payerUserId, ...form.participantIds])].filter(Boolean);
     return ids.map((id) => members.find((m) => m.id === id) || { id, name: 'Membro', avatarColor: '#94A3B8' });
@@ -413,14 +436,46 @@ export function TransactionModal() {
             </Field>
 
             {form.type === 'transfer' ? (
-              <Field label="Conta de destino">
-                <Select value={form.transferAccountId} onChange={(event) => set('transferAccountId', event.target.value)}>
-                  <option value="">Selecione</option>
-                  {accounts.filter((a) => a.id !== form.accountId).map((a) => (
-                    <option key={a.id} value={a.id}>{a.name}</option>
-                  ))}
-                </Select>
-              </Field>
+              <>
+                {transferMembers.length > 0 && (
+                  <Field label="Transferir para" hint={form.transferToUserId ? undefined : 'Entre as minhas contas'}>
+                    <Select value={form.transferToUserId} onChange={(event) => changeTransferTarget(event.target.value)}>
+                      <option value="">Minhas contas</option>
+                      {transferMembers.map((member) => (
+                        <option key={member.id} value={member.id}>{member.name}</option>
+                      ))}
+                    </Select>
+                  </Field>
+                )}
+                <Field
+                  label="Conta de destino"
+                  className={transferMembers.length > 0 ? 'span-2' : undefined}
+                >
+                  <Select value={form.transferAccountId} onChange={(event) => set('transferAccountId', event.target.value)}>
+                    <option value="">Selecione</option>
+                    {form.transferToUserId ? (
+                      <optgroup label={`Contas de ${transferTarget?.name || 'membro'}`}>
+                        {visibleDestinations.map((a) => (
+                          <option key={a.id} value={a.id}>{a.name}</option>
+                        ))}
+                      </optgroup>
+                    ) : (
+                      <>
+                        <optgroup label="Minhas contas">
+                          {visibleDestinations.filter((a) => !a.shared).map((a) => (
+                            <option key={a.id} value={a.id}>{a.name}</option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="Compartilhadas">
+                          {visibleDestinations.filter((a) => a.shared).map((a) => (
+                            <option key={a.id} value={a.id}>{a.name}</option>
+                          ))}
+                        </optgroup>
+                      </>
+                    )}
+                  </Select>
+                </Field>
+              </>
             ) : (
               <Field label="Categoria">
                 <Select value={form.categoryId} onChange={(event) => set('categoryId', event.target.value)}>

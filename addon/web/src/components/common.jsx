@@ -98,7 +98,13 @@ export function TxRow({ tx, userId, onClick, compact = false, showAccount = true
         </span>
         <span className="tx-meta">
           <span>{formatDate(tx.date, { year: false })}</span>
-          {showAccount && tx.account && <span>{tx.account.name}</span>}
+          {showAccount && tx.account && (
+            <span>
+              {isTransfer && tx.transferAccountName
+                ? `${tx.account.name} → ${tx.transferAccountName}`
+                : tx.account.name}
+            </span>
+          )}
           {isShared && (
             <span className="tx-meta-shared">
               <Users size={12} /> {splitCount > 1 ? splitCount : 'espaço'}

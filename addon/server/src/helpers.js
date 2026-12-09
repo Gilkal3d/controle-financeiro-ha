@@ -71,6 +71,26 @@ function assertAccount(householdId, accountId, userId, { allowSharedOnly = false
   return account;
 }
 
+/**
+ * Conta de destino de transferência: pode ser de qualquer membro do espaço.
+ * A origem continua restrita às contas do usuário (ou compartilhadas).
+ */
+function assertDestinationAccount(householdId, accountId) {
+  const account = getAccount(householdId, accountId);
+  if (!account) fail(400, 'Conta de destino inválida.');
+  return account;
+}
+
+/** Conta que pertence a um membro específico (ou é compartilhada pelo espaço). */
+function assertAccountFor(householdId, accountId, userId) {
+  const account = getAccount(householdId, accountId);
+  if (!account) fail(400, 'Conta inválida.');
+  if (account.owner_user_id != null && account.owner_user_id !== userId) {
+    fail(400, 'Esta conta não pertence a essa pessoa.');
+  }
+  return account;
+}
+
 function getCategory(householdId, categoryId) {
   if (!categoryId) return null;
   return get('SELECT * FROM categories WHERE id = ? AND household_id = ?', [categoryId, householdId]);
@@ -144,6 +164,25 @@ function createShares(transactionId, amount, visibility, payerId, participantIds
     );
   }
   return shares;
+}
+
+/**
+ * Dá visibilidade de um lançamento para outros membros sem dividi-lo.
+ *
+ * Usado em transferências entre pessoas: o valor só se move entre as contas,
+ * mas quem recebe precisa ver o lançamento na própria lista. A parte de cada
+ * um fica 0 — transferências não entram em divisões nem em relatórios.
+ */
+function createViewers(transactionId, userIds) {
+  const ids = [...new Set(userIds.filter((id) => typeof id === 'string' && id.length > 0))];
+  for (const userId of ids) {
+    run(
+      `INSERT OR IGNORE INTO transaction_shares (id, transaction_id, user_id, amount, settled, settled_at)
+       VALUES (?, ?, ?, 0, 0, NULL)`,
+      [uid('shr_'), transactionId, userId]
+    );
+  }
+  return ids;
 }
 
 function txSelect() {
@@ -412,10 +451,13 @@ module.exports = {
   assertMember,
   getAccount,
   assertAccount,
+  assertDestinationAccount,
+  assertAccountFor,
   getCategory,
   assertCategory,
   parseParticipantIds,
   createShares,
+  createViewers,
   txSelect,
   hydrateTransactions,
   getAccountsWithBalances,

@@ -3,7 +3,7 @@
 const express = require('express');
 const { all, get, run } = require('../db');
 const { uid, isValidMonth, currentMonth, round2, isHexColor } = require('../utils');
-const { asyncRoute, fail, getAccountsWithBalances, isMember } = require('../helpers');
+const { asyncRoute, fail, getAccountsWithBalances, getMembers, isMember } = require('../helpers');
 
 const router = express.Router();
 const { requireAuth, requireHousehold } = require('../auth');
@@ -40,6 +40,33 @@ router.get('/', (req, res) => {
   res.json({
     accounts,
     totals: Object.fromEntries(Object.entries(totals).map(([k, v]) => [k, round2(v)]))
+  });
+});
+
+// Contas de cada membro do espaço, usadas como destino de transferência
+// entre pessoas (não retorna saldos — só o que é preciso para escolher).
+router.get('/transfer-targets', (req, res) => {
+  const accounts = all(
+    `SELECT id, name, type, institution, color, owner_user_id
+     FROM accounts
+     WHERE household_id = ? AND archived = 0
+     ORDER BY type = 'credit_card', sort_order, name COLLATE NOCASE`,
+    [req.householdId]
+  );
+  const toOption = (account) => ({
+    id: account.id,
+    name: account.name,
+    type: account.type,
+    institution: account.institution,
+    color: account.color,
+    shared: account.owner_user_id == null
+  });
+  res.json({
+    members: getMembers(req.householdId).map((member) => ({
+      ...member,
+      accounts: accounts.filter((account) => account.owner_user_id === member.id).map(toOption)
+    })),
+    sharedAccounts: accounts.filter((account) => account.owner_user_id == null).map(toOption)
   });
 });
 
