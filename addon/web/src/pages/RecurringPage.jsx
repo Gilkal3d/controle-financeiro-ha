@@ -154,11 +154,13 @@ export default function RecurringPage() {
           hint={`${totals.incomeCount} receita(s) ativa(s)`}
         />
         <StatCard
-          label="Fixas já lançadas"
+          label="Fixas do mês"
           value={brl(summary.totalFixed)}
           icon={Receipt}
           tone="warning"
-          hint={`Em ${formatMonth(month)}`}
+          hint={Number(summary.plannedCount) > 0
+            ? `Em ${formatMonth(month)} · ${summary.plannedCount} a vencer`
+            : `Em ${formatMonth(month)}`}
         />
         <StatCard
           label="Recorrências ativas"
@@ -196,6 +198,13 @@ export default function RecurringPage() {
                   ? recurrence.shareValues.filter((share) => Number(share.amount) > 0).map((share) => share.userId)
                   : (recurrence.participants || []);
                 const avatarIds = splitterIds.length ? splitterIds : [recurrence.userId];
+                // Situação da parcela deste mês (a mesma da lista ao lado).
+                const monthEntries = summary.fixed
+                  ? summary.fixed.filter((item) => item.recurrenceId === recurrence.id)
+                  : [];
+                const monthState = recurrence.type === 'expense' && monthEntries.length
+                  ? (monthEntries.some((item) => item.status === 'pending') ? 'pending' : 'paid')
+                  : null;
                 return (
                 <div className={cn('recurrence-row', !recurrence.active && 'is-paused')} key={recurrence.id}>
                   <span
@@ -211,6 +220,11 @@ export default function RecurringPage() {
                       <strong>{recurrence.description}</strong>
                       {!recurrence.active && <Badge tone="neutral">Pausada</Badge>}
                       {recurrence.visibility === 'shared' && <Badge tone="soft">Espaço inteiro</Badge>}
+                      {monthState && (
+                        <Badge tone={monthState === 'pending' ? 'warning' : 'success'}>
+                          {formatMonth(month, { short: true })} · {monthState === 'pending' ? 'pendente' : 'paga'}
+                        </Badge>
+                      )}
                     </span>
                     <span className="recurrence-meta">
                       <span>{frequencyLabel(recurrence.frequency, recurrence.interval)}</span>
@@ -239,21 +253,9 @@ export default function RecurringPage() {
                     <small>{brl(monthlyEquivalent(recurrence))} / mês</small>
                   </span>
                   <span className="recurrence-actions">
-                    {recurrence.type === 'expense' && recurrence.active && (
-                      <Button
-                        size="sm"
-                        variant="soft"
-                        icon={HandCoins}
-                        onClick={() => setPayTarget({
-                          kind: 'recurrence',
-                          recurrence,
-                          label: recurrence.description,
-                          total: recurrence.amount
-                        })}
-                      >
-                        Pagar
-                      </Button>
-                    )}
+                    {/* Sem botão "Pagar" aqui: ele adiantava a próxima parcela.
+                        Quitação acontece só na lista de fixas do mês — abra o
+                        mês da despesa e pague por lá. */}
                     <Button
                       size="sm"
                       variant={recurrence.active ? 'ghost' : 'soft'}
@@ -287,6 +289,8 @@ export default function RecurringPage() {
                   account: item.accountName ? { name: item.accountName } : null
                 }))}
                 onSelect={(tx) => {
+                  // Parcela prevista ainda não virou lançamento: nada a editar.
+                  if (tx.planned) return;
                   const original = summary.fixed.find((item) => item.id === tx.id);
                   if (original) {
                     // Carrega o lançamento completo para edição.
@@ -295,27 +299,42 @@ export default function RecurringPage() {
                       .catch((err) => toast(err.message, 'error'));
                   }
                 }}
-                renderTrailing={(tx) => (
-                  tx.status === 'pending' && tx.type === 'expense' ? (
-                    <Button
-                      size="sm"
-                      variant="soft"
-                      icon={HandCoins}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setPayTarget({
-                          kind: 'transactions',
-                          ids: [tx.id],
-                          label: tx.description,
-                          total: tx.amount,
-                          count: 1
-                        });
-                      }}
-                    >
-                      Pagar
-                    </Button>
-                  ) : null
-                )}
+                renderTrailing={(tx) => {
+                  if (tx.type !== 'expense') return null;
+                  if (tx.status === 'pending') {
+                    return (
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        icon={HandCoins}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setPayTarget(tx.planned
+                            ? {
+                                kind: 'recurrence',
+                                recurrenceId: tx.recurrenceId,
+                                occurrenceDate: tx.date,
+                                label: tx.description,
+                                total: tx.amount,
+                                count: 1
+                              }
+                            : {
+                                kind: 'transactions',
+                                ids: [tx.id],
+                                label: tx.description,
+                                total: tx.amount,
+                                count: 1
+                              });
+                        }}
+                      >
+                        Pagar
+                      </Button>
+                    );
+                  }
+                  // Quitada: o botão some e o estado fica visível.
+                  if (tx.status === 'paid') return <Badge tone="success"><Check size={12} /> Paga</Badge>;
+                  return null;
+                }}
                 emptyTitle="Nenhuma despesa fixa lançada"
                 emptyDescription="As recorrências processadas aparecem aqui."
                 compact
@@ -337,6 +356,11 @@ export default function RecurringPage() {
               <p>
                 O Fluxo verifica as recorrências vencidas ao abrir o app e também quando você clica em
                 “Processar agora”. Cada vencimento gera um lançamento único, sem duplicar meses já processados.
+              </p>
+              <p>
+                Parcelas de meses futuros aparecem como <strong>previstas</strong> no mês de referência.
+                Para adiantar uma despesa, abra o mês dela e clique em <strong>Pagar</strong>: ela nasce
+                quitada naquele mês e o botão some.
               </p>
             </div>
           </Card>

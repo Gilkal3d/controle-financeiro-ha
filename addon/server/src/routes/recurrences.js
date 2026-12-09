@@ -343,6 +343,70 @@ function generateRecurrenceTx(householdId, rec, scope, cursor, today) {
 }
 
 /**
+ * Parcelas de uma recorrência de despesa dentro de um mês que ainda não
+ * viraram lançamento. Percorre a mesma cadeia do processamento (a partir de
+ * next_date), então a data encontrada é exatamente a que o processamento usaria.
+ * É o que aparece como "prevista" no mês de referência até ser quitada por lá.
+ */
+function plannedOccurrencesInMonth(rec, month) {
+  if (rec.type !== 'expense') return [];
+  const from = monthStart(month);
+  const to = monthEnd(month);
+  const start = rec.next_date || rec.start_date;
+  if (!start || start > to) return [];
+  if (rec.end_date && rec.end_date < from) return [];
+  const dates = [];
+  let cursor = start;
+  let guard = 0;
+  while (cursor <= to && guard < 1500) {
+    guard += 1;
+    if (cursor >= from && (!rec.end_date || cursor <= rec.end_date)) dates.push(cursor);
+    const next = nextRecurrenceDate(cursor, rec.frequency, rec.interval, rec.day_of_month);
+    if (next <= cursor) break;
+    cursor = next;
+  }
+  return dates;
+}
+
+/** true quando `date` cai exatamente numa parcela da sequência da recorrência. */
+function matchesRecurrence(rec, date) {
+  let cursor = rec.start_date || rec.next_date;
+  if (!cursor || date < cursor) return false;
+  let guard = 0;
+  while (cursor <= date && guard < 5000) {
+    guard += 1;
+    if (cursor === date) return true;
+    const next = nextRecurrenceDate(cursor, rec.frequency, rec.interval, rec.day_of_month);
+    if (next <= cursor) return false;
+    cursor = next;
+  }
+  return false;
+}
+
+/**
+ * Garante que a parcela de `date` exista como lançamento (cria se faltar).
+ * Não mexe em next_date: quem anda com a cadeia é o processamento, então abrir
+ * ou quitar um mês futuro nunca pula vencimento nenhum — o processamento
+ * encontra a parcela já criada e só avança o cursor.
+ */
+function ensureOccurrence(householdId, rec, scope, date) {
+  const find = () => get(
+    'SELECT * FROM transactions WHERE household_id = ? AND recurrence_id = ? AND date = ?',
+    [householdId, rec.id, date]
+  );
+  const existing = find();
+  if (existing) return existing;
+  try {
+    dbTransaction(() => generateRecurrenceTx(householdId, rec, scope, date, todayISO()));
+  } catch (error) {
+    if (!String(error.message).includes('UNIQUE')) throw error;
+  }
+  const row = find();
+  if (!row) fail(400, 'Não foi possível gerar a parcela da recorrência.');
+  return row;
+}
+
+/**
  * Materializa as recorrências vencidas até hoje. Idempotente.
  */
 router.post('/process', asyncRoute(async (req, res) => {
@@ -396,10 +460,13 @@ router.post('/process', asyncRoute(async (req, res) => {
 /**
  * Paga despesas fixas escolhendo a conta de onde o valor sai (mesma ideia do
  * "Pagar fatura" do cartão). Três usos:
- *   · { recurrenceId }          → paga o lançamento em aberto da recorrência
- *                                 (ou gera e paga a próxima parcela)
- *   · { transactionIds: [...] } → paga só esses lançamentos fixos
- *   · { month }                 → paga todas as fixas pendentes do mês
+ *   · { recurrenceId, occurrenceDate } → quita a parcela daquele mês exato
+ *                                        (inclusive meses futuros: é assim
+ *                                        que se adianta uma despesa)
+ *   · { recurrenceId }                 → quita a parcela já vencida em aberto
+ *                                        (não gera parcela nova)
+ *   · { transactionIds: [...] }        → paga só esses lançamentos fixos
+ *   · { month }                        → paga todas as fixas pendentes do mês
  * Em todos os casos a conta do lançamento passa a ser a escolhida e o saldo
  * dela é abatido na hora.
  */
@@ -409,7 +476,6 @@ router.post('/pay', asyncRoute(async (req, res) => {
   const date = req.body?.date || todayISO();
   if (!isValidDate(date)) fail(400, 'Data inválida.');
   const month = isValidMonth(req.body?.month) ? req.body.month : currentMonth();
-  const today = todayISO();
   const now = new Date().toISOString();
   const canSee = (txId) => Boolean(get(
     'SELECT 1 AS ok FROM transaction_shares WHERE transaction_id = ? AND user_id = ?',
@@ -424,39 +490,36 @@ router.post('/pay', asyncRoute(async (req, res) => {
     );
     if (!rec) fail(404, 'Recorrência não encontrada.');
     if (!rec.account_id || !isMember(req.householdId, rec.user_id)) fail(400, 'Recorrência inválida.');
+    if (rec.type !== 'expense') fail(400, 'Esta recorrência é de ganho, não tem o que pagar.');
 
-    // Prioriza o que já venceu e continua pendente.
-    const pending = get(
-      `SELECT * FROM transactions
-       WHERE household_id = ? AND recurrence_id = ? AND type = 'expense' AND status = 'pending'
-       ORDER BY date ASC LIMIT 1`,
-      [req.householdId, rec.id]
-    );
-    if (pending) {
-      targets = [pending];
-    } else {
-      if (rec.type !== 'expense') fail(400, 'Esta recorrência é de ganho, não tem o que pagar.');
-      if (!rec.active) fail(400, 'Recorrência pausada: reative-a para gerar uma nova parcela.');
-      // Tudo em dia: adianta a próxima parcela já paga.
+    const occurrenceDate = req.body?.occurrenceDate;
+    if (occurrenceDate) {
+      // Quitar a parcela do mês em que ela vence — inclusive meses futuros.
+      if (!isValidDate(occurrenceDate)) fail(400, 'Data da parcela inválida.');
+      if (occurrenceDate < rec.start_date) fail(400, 'Parcela anterior ao início da recorrência.');
+      if (rec.end_date && occurrenceDate > rec.end_date) fail(400, 'Parcela posterior ao fim da recorrência.');
       const scope = recurrenceScope(req.householdId, rec);
-      let generatedId = null;
-      try {
-        dbTransaction(() => {
-          generatedId = generateRecurrenceTx(req.householdId, rec, scope, rec.next_date, today);
-        });
-      } catch (error) {
-        if (!String(error.message).includes('UNIQUE')) throw error;
-        const existing = get(
-          'SELECT id FROM transactions WHERE household_id = ? AND recurrence_id = ? AND date = ?',
-          [req.householdId, rec.id, rec.next_date]
-        );
-        if (!existing) fail(400, 'Não foi possível gerar a próxima parcela.');
-        generatedId = existing.id;
+      const row = get(
+        'SELECT * FROM transactions WHERE household_id = ? AND recurrence_id = ? AND date = ?',
+        [req.householdId, rec.id, occurrenceDate]
+      );
+      // Já lançada: só pode ser quitada se ainda estiver pendente.
+      if (!row && !matchesRecurrence(rec, occurrenceDate)) {
+        fail(400, 'Essa data não corresponde a uma parcela desta recorrência.');
       }
-      const next = nextRecurrenceDate(rec.next_date, rec.frequency, rec.interval, rec.day_of_month);
-      run('UPDATE recurrences SET next_date = ?, updated_at = ? WHERE id = ?', [next, now, rec.id]);
-      const row = get('SELECT * FROM transactions WHERE id = ?', [generatedId]);
-      if (row) targets = [row];
+      const target = row || ensureOccurrence(req.householdId, rec, scope, occurrenceDate);
+      if (target.status !== 'pending') fail(400, 'Esta parcela já está paga.');
+      targets = [target];
+    } else {
+      // Só o que já venceu e continua pendente — nunca gera parcela nova.
+      const pending = get(
+        `SELECT * FROM transactions
+         WHERE household_id = ? AND recurrence_id = ? AND type = 'expense' AND status = 'pending'
+         ORDER BY date ASC LIMIT 1`,
+        [req.householdId, rec.id]
+      );
+      if (!pending) fail(400, 'Nenhuma despesa fixa pendente desta recorrência.');
+      targets = [pending];
     }
   } else if (Array.isArray(req.body?.transactionIds) && req.body.transactionIds.length) {
     for (const txId of req.body.transactionIds) {
@@ -468,6 +531,20 @@ router.post('/pay', asyncRoute(async (req, res) => {
       targets.push(row);
     }
   } else {
+    // "Pagar fixas do mês" também alcança as parcelas que ainda são só
+    // previstas naquele mês (adiantadas): materializa antes de cobrar.
+    const templates = all(
+      `${recurrenceSelect()} WHERE r.household_id = ? AND r.active = 1`,
+      [req.householdId]
+    );
+    for (const rec of templates) {
+      const dates = plannedOccurrencesInMonth(rec, month);
+      if (!dates.length) continue;
+      if (!rec.account_id || !isMember(req.householdId, rec.user_id)) continue;
+      const scope = recurrenceScope(req.householdId, rec);
+      if (!scope.viewers.includes(req.user.id)) continue;
+      for (const date of dates) ensureOccurrence(req.householdId, rec, scope, date);
+    }
     targets = all(
       `SELECT t.* FROM transactions t
        WHERE t.household_id = ? AND t.is_fixed = 1 AND t.type = 'expense' AND t.status = 'pending'
@@ -502,9 +579,11 @@ router.post('/pay', asyncRoute(async (req, res) => {
 
 router.get('/summary', (req, res) => {
   const month = req.query.month && /^\d{4}-\d{2}$/.test(req.query.month) ? req.query.month : todayISO().slice(0, 7);
+  const from = monthStart(month);
+  const to = monthEnd(month);
   const fixed = all(
-    `SELECT t.id, t.description, t.amount, t.date, t.status, t.type, c.name AS categoryName, c.color AS categoryColor,
-            a.name AS accountName
+    `SELECT t.id, t.recurrence_id AS recurrenceId, t.description, t.amount, t.date, t.status, t.type,
+            c.name AS categoryName, c.color AS categoryColor, a.name AS accountName
      FROM transactions t
      LEFT JOIN categories c ON c.id = t.category_id
      LEFT JOIN accounts a ON a.id = t.account_id
@@ -512,19 +591,60 @@ router.get('/summary', (req, res) => {
        AND t.date BETWEEN ? AND ?
        AND EXISTS (SELECT 1 FROM transaction_shares s WHERE s.transaction_id = t.id AND s.user_id = ?)
      ORDER BY t.date DESC`,
-    [req.householdId, monthStart(month), monthEnd(month), req.user.id]
+    [req.householdId, from, to, req.user.id]
   );
+
+  // Parcelas do mês que ainda não viraram lançamento: aparecem como
+  // "previstas" no mês de referência, para poderem ser quitadas por lá.
+  const launched = new Set(all(
+    `SELECT recurrence_id AS recurrenceId, date FROM transactions
+     WHERE household_id = ? AND recurrence_id IS NOT NULL AND date BETWEEN ? AND ?`,
+    [req.householdId, from, to]
+  ).map((row) => `${row.recurrenceId}|${row.date}`));
+
   const templates = all(
-    'SELECT * FROM recurrences WHERE household_id = ? AND active = 1 ORDER BY next_date',
+    `${recurrenceSelect()} WHERE r.household_id = ? AND r.active = 1 ORDER BY r.next_date`,
     [req.householdId]
   );
-  const pending = fixed.filter((f) => f.type === 'expense' && f.status === 'pending');
+  const planned = [];
+  for (const rec of templates) {
+    const dates = plannedOccurrencesInMonth(rec, month);
+    if (!dates.length) continue;
+    if (!rec.account_id || !isMember(req.householdId, rec.user_id)) continue;
+    const scope = recurrenceScope(req.householdId, rec);
+    if (!scope.viewers.includes(req.user.id)) continue;
+    for (const date of dates) {
+      if (launched.has(`${rec.id}|${date}`)) continue;
+      planned.push({
+        id: `planned_${rec.id}_${date}`,
+        recurrenceId: rec.id,
+        description: rec.description,
+        amount: round2(rec.amount),
+        date,
+        status: 'pending',
+        type: rec.type,
+        planned: true,
+        categoryName: rec.categoryName || null,
+        categoryColor: rec.categoryColor || null,
+        accountName: rec.accountName || null
+      });
+    }
+  }
+
+  const merged = [
+    ...fixed.map((f) => ({ ...f, amount: round2(f.amount) })),
+    ...planned
+  ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const pending = merged.filter((f) => f.type === 'expense' && f.status === 'pending');
+
   res.json({
     month,
-    fixed: fixed.map((f) => ({ ...f, amount: round2(f.amount) })),
-    totalFixed: round2(fixed.filter((f) => f.status !== 'canceled').reduce((sum, f) => sum + f.amount, 0)),
-    pendingFixed: round2(pending.reduce((sum, f) => sum + f.amount, 0)),
+    fixed: merged,
+    totalFixed: round2(merged.filter((f) => f.status !== 'canceled')
+      .reduce((sum, f) => sum + (Number(f.amount) || 0), 0)),
+    pendingFixed: round2(pending.reduce((sum, f) => sum + (Number(f.amount) || 0), 0)),
     pendingFixedCount: pending.length,
+    plannedCount: planned.length,
     activeTemplates: templates.length
   });
 });

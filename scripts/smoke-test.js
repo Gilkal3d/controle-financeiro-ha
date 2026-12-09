@@ -679,20 +679,60 @@ function assert(cond, msg) {
     assert(payCard.status === 400, `cartão de crédito recusado como conta de pagamento (recebido ${payCard.status})`);
   }
 
-  // f) Com tudo em dia, pagar pela recorrência gera e já quita a próxima parcela.
+  // f) Adiantar: abrir o mês seguinte, ver a parcela prevista e quitar por lá.
+  const proxMes = (() => {
+    const [y, m] = MES.split('-').map(Number);
+    const d = new Date(y, m, 1);
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+  })();
+  const sumProx = await u1.req('GET', `/api/recurrences/summary?month=${proxMes}`, undefined, hh);
+  const previstas = (sumProx.fixed || []).filter((f) => f.planned);
+  assert(
+    previstas.length === 4,
+    `mês seguinte mostra as 4 parcelas previstas sem gerar lançamento (recebido ${previstas.length})`
+  );
+  const prevista = previstas.find((f) => f.description === 'Fixa dividida igual');
+  assert(Boolean(prevista), 'parcela prevista da recorrência encontrada no mês de referência');
+
   const saldo4 = await saldoDe(contaFix);
   const payAdianta = await u1.req('POST', '/api/recurrences/pay', {
-    accountId: contaFix, date: HOJE, recurrenceId: recEqualRow.id
+    accountId: contaFix, date: HOJE, recurrenceId: recEqualRow.id, occurrenceDate: prevista.date
   }, hh);
   assert(
     payAdianta.paidCount === 1 && Number(payAdianta.paidAmount) === 200,
-    `pagamento adiantado gera e quita a próxima parcela (recebido ${payAdianta.paidCount} / ${payAdianta.paidAmount})`
+    `parcela do mês futuro quitada ao abrir o mês dela (recebido ${payAdianta.paidCount} / ${payAdianta.paidAmount})`
   );
+
   const recAdiantada = (await u1.req('GET', '/api/recurrences', undefined, hh)).recurrences
     .find((r) => r.id === recEqualRow.id);
-  assert(recAdiantada.nextDate !== nextAntes, `próxima data da recorrência foi adiantada (${nextAntes} -> ${recAdiantada.nextDate})`);
+  assert(
+    recAdiantada.nextDate === nextAntes,
+    `adiantar não pula vencimento nenhum (next_date segue ${recAdiantada.nextDate})`
+  );
+
+  const sumProxDepois = await u1.req('GET', `/api/recurrences/summary?month=${proxMes}`, undefined, hh);
+  const quitada = (sumProxDepois.fixed || []).find((f) => f.description === 'Fixa dividida igual');
+  assert(
+    Boolean(quitada) && !quitada.planned && quitada.status === 'paid',
+    `parcela deixou de ser prevista e ficou marcada como paga (status ${quitada?.status})`
+  );
   const saldo5 = await saldoDe(contaFix);
   assert(r2(saldo5 - saldo4) === -200, `saldo abatido pela parcela adiantada (${saldo4} -> ${saldo5})`);
+
+  // f2) Sem parcela em aberto, pagar pela recorrência não gera mais a próxima.
+  const paySemAlvo = await rawReq('POST', '/api/recurrences/pay', {
+    accountId: contaFix, date: HOJE, recurrenceId: recEqualRow.id
+  }, { Cookie: u1.cookieHeader(), ...hh });
+  assert(
+    paySemAlvo.status === 400,
+    `pagar sem parcela em aberto não gera parcela nova (recebido ${paySemAlvo.status})`
+  );
+  const recSemAlvo = (await u1.req('GET', '/api/recurrences', undefined, hh)).recurrences
+    .find((r) => r.id === recEqualRow.id);
+  assert(
+    recSemAlvo.nextDate === nextAntes,
+    `recorrência intacta após tentativa sem parcela em aberto (${recSemAlvo.nextDate})`
+  );
 
   // g) Pagar de novo a mesma fixa já quitada é recusado.
   const payRepetido = await rawReq('POST', '/api/recurrences/pay', {

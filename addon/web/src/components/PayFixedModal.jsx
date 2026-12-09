@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Check, CircleAlert, HandCoins } from './icons';
 import { useUi } from '../context/UiContext';
 import { api } from '../lib/api';
-import { brl, formatMonth, todayISO } from '../lib/format';
+import { brl, formatDate, formatMonth, todayISO } from '../lib/format';
 import { Button, Field, Input, Modal, Select } from './ui';
 
 /**
@@ -10,7 +10,8 @@ import { Button, Field, Input, Modal, Select } from './ui';
  * "Pagar fatura" dos cartões. `target` diz o que será pago:
  *   { kind: 'month', month }                       → todas as fixas do mês
  *   { kind: 'transactions', ids, label, total }     → a lista escolhida
- *   { kind: 'recurrence', recurrence, label, total }→ a parcela da recorrência
+ *   { kind: 'recurrence', recurrenceId, occurrenceDate } → a parcela daquele
+ *                                                    mês exato (adiantamento)
  */
 export function PayFixedModal({ open, onClose, target, accounts = [], month, onPaid }) {
   const { toast } = useUi();
@@ -40,7 +41,13 @@ export function PayFixedModal({ open, onClose, target, accounts = [], month, onP
   const summary = shown.kind === 'month'
     ? { title: `Fixas de ${formatMonth(shown.month || month)}`, total: shown.total, note: `${shown.count} lançamento(s) pendente(s)` }
     : shown.kind === 'recurrence'
-      ? { title: shown.label, total: shown.total, note: 'Próxima parcela da recorrência' }
+      ? {
+        title: shown.label,
+        total: shown.total,
+        note: shown.occurrenceDate
+          ? `Parcela de ${formatDate(shown.occurrenceDate)}`
+          : 'Parcela em aberto da recorrência'
+      }
       : { title: shown.label || 'Despesas fixas', total: shown.total, note: `${shown.count} lançamento(s)` };
 
   const submit = async (event) => {
@@ -53,7 +60,8 @@ export function PayFixedModal({ open, onClose, target, accounts = [], month, onP
       if (shown.kind === 'month') {
         payload.month = shown.month || month;
       } else if (shown.kind === 'recurrence') {
-        payload.recurrenceId = shown.recurrence.id;
+        payload.recurrenceId = shown.recurrenceId;
+        if (shown.occurrenceDate) payload.occurrenceDate = shown.occurrenceDate;
       } else {
         payload.transactionIds = shown.ids;
       }
@@ -104,7 +112,11 @@ export function PayFixedModal({ open, onClose, target, accounts = [], month, onP
           <Input type="date" value={form.date} onChange={(event) => set('date', event.target.value)} />
         </Field>
         <div className="inline-note soft">
-          <span>O lançamento passa a sair da conta escolhida e o valor é abatido do saldo dela.</span>
+          <span>
+            {shown.kind === 'recurrence' && shown.occurrenceDate
+              ? `A parcela de ${formatDate(shown.occurrenceDate)} vira lançamento naquele mês e já nasce paga — o valor é abatido da conta escolhida agora.`
+              : 'O lançamento passa a sair da conta escolhida e o valor é abatido do saldo dela.'}
+          </span>
         </div>
         {error && <div className="form-error"><CircleAlert size={17} /> {error}</div>}
       </form>

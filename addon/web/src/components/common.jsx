@@ -110,7 +110,7 @@ export function TxRow({ tx, userId, onClick, compact = false, showAccount = true
               <Users size={12} /> {splitCount > 1 ? splitCount : 'espaço'}
             </span>
           )}
-          {tx.recurrenceId && <span>fixa</span>}
+          {tx.planned ? <span>prevista</span> : tx.recurrenceId ? <span>fixa</span> : null}
         </span>
       </span>
 
@@ -131,7 +131,8 @@ export function TxRow({ tx, userId, onClick, compact = false, showAccount = true
     </>
   );
 
-  if (!onClick) {
+  // Parcela "prevista" ainda não virou lançamento: não há o que editar.
+  if (!onClick || tx.planned) {
     return <div className={cn('tx-row', compact && 'is-compact')}>{content}</div>;
   }
 
