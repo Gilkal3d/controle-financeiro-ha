@@ -2,6 +2,19 @@
 
 Controle financeiro completo para a sua casa: múltiplos usuários, despesas pessoais e compartilhadas, cartões e faturas, despesas fixas, orçamentos e relatórios — com dados 100% locais.
 
+## Novidades na 1.1.0
+
+- **Transferência para outro membro**: em **Novo lançamento → Transferência**, o seletor **Transferir para** escolhe a pessoa e uma das contas bancárias cadastradas dela. Quem recebe passa a ver o lançamento na própria lista.
+- **Acerto que move o dinheiro**: ao registrar um acerto, escolha a **conta de origem** (de quem pagou) e a **conta de destino** (de quem recebeu) — o valor sai de uma e cai na outra na hora, e é estornado se você excluir o acerto.
+- **Despesas fixas mês a mês**: cada despesa aparece **só no seu mês de referência**; depois de quitada o botão **Pagar** some e a linha vira **Paga** (a recorrência mostra `dez 2026 · paga/pendente`). Para **adiantar**, abra o mês dela: as parcelas futuras aparecem como **previstas** naquele mês e são quitadas por lá, **sem pular nenhum vencimento**.
+- **Segurança**: correções de auditoria (CSP, headers, saneamento de CSV, imagens fixadas por digest) e **recuperação de senha** por códigos de recuperação + redefinição pelo administrador + CLI.
+
+## Atualizar
+
+1. Abra **Configuração → Add-ons** — se houver versão nova, o add-on aparece com o selo **Atualizar**; clique nele e depois em **Reiniciar**.
+2. Se não aparecer, entre em **Configuração → Add-ons → Loja de Add-ons**, abra o menu ⋮ e toque em **Verificar atualizações**.
+3. A atualização reconstrói a imagem e reinicia o add-on. **Seus dados continuam em `/data`** e as migrações do banco rodam sozinhas na primeira inicialização.
+
 ## Instalar
 
 1. Adicione este repositório em **Configuração → Add-ons → Repositórios**.
