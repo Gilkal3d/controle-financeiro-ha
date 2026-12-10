@@ -29,10 +29,14 @@ export function setAccent(color, { persist = true } = {}) {
     return;
   }
 
-  root.style.setProperty('--accent', hex);
   if (persist) {
     try { localStorage.setItem(STORAGE_KEY, hex); } catch { /* sem armazenamento */ }
   }
+  // Tema completo ativo (lib/palette.js): o destaque é do tema. A cor fica
+  // guardada no localStorage e volta a valer quando o tema Padrão estiver ativo.
+  const palette = root.dataset.palette;
+  if (palette && palette !== 'padrao') return;
+  root.style.setProperty('--accent', hex);
 }
 
 /** Prévia ao clicar num swatch, sem gravar nada. */

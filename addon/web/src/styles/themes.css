@@ -1,0 +1,243 @@
+/* ==========================================================================
+   Temas completos (paletas) — fundo, superfícies, sidebar e destaque.
+   Carregado DEPOIS de base.css: o bloco claro do tema vence o base e, como
+   os blocos escuros têm especificidade maior ([data-palette][data-theme]),
+   também vencem o base escuro. O destaque inline (cor do avatar) só existe
+   no tema Padrão — ver src/lib/accent.js e src/lib/palette.js.
+   Os derivados (--accent-strong/soft/ink) acompanham via color-mix.
+   ========================================================================== */
+
+/* ---------- Oceano (azul frio) ---------- */
+:root[data-palette="oceano"] {
+  --bg: #f1f5f9;
+  --bg-soft: #e9eef5;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --surface-3: #eef2f7;
+  --surface-hover: #f1f5f9;
+  --surface-inset: #f6f8fb;
+  --text: #12253a;
+  --text-soft: #35485c;
+  --muted: #64748b;
+  --faint: #94a3b8;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+  --accent: #2563eb;
+  --sidebar: #0e2233;
+  --sidebar-2: #0a1929;
+  --sidebar-text: #dce9f5;
+  --sidebar-muted: #8fa8bf;
+  --sidebar-line: rgba(255, 255, 255, 0.09);
+  --sidebar-active: rgba(96, 165, 250, 0.18);
+}
+
+:root[data-palette="oceano"][data-theme="dark"] {
+  --bg: #0a1220;
+  --bg-soft: #070e1a;
+  --surface: #101b2c;
+  --surface-2: #142236;
+  --surface-3: #182940;
+  --surface-hover: #16243a;
+  --surface-inset: #0d1726;
+  --text: #e6eef7;
+  --text-soft: #bfcede;
+  --muted: #8ea2b8;
+  --faint: #66798f;
+  --line: #1e2f45;
+  --line-strong: #2b415c;
+  --accent: #60a5fa;
+  --sidebar: #081120;
+  --sidebar-2: #050b16;
+  --sidebar-text: #d8e6f4;
+  --sidebar-muted: #7f96ad;
+  --sidebar-line: rgba(255, 255, 255, 0.08);
+  --sidebar-active: rgba(96, 165, 250, 0.2);
+}
+
+/* ---------- Lavanda (roxo suave) ---------- */
+:root[data-palette="lavanda"] {
+  --bg: #f4f2fb;
+  --bg-soft: #ece9f7;
+  --surface: #ffffff;
+  --surface-2: #faf9fe;
+  --surface-3: #f1eefb;
+  --surface-hover: #f4f2fa;
+  --surface-inset: #f7f5fd;
+  --text: #1f1b38;
+  --text-soft: #413a5c;
+  --muted: #6f6890;
+  --faint: #9a94b5;
+  --line: #e6e2f3;
+  --line-strong: #d3cdea;
+  --accent: #7c3aed;
+  --sidebar: #1c1533;
+  --sidebar-2: #150f28;
+  --sidebar-text: #e6e1f7;
+  --sidebar-muted: #9a92bd;
+  --sidebar-line: rgba(255, 255, 255, 0.09);
+  --sidebar-active: rgba(167, 139, 250, 0.2);
+}
+
+:root[data-palette="lavanda"][data-theme="dark"] {
+  --bg: #100d1c;
+  --bg-soft: #0c0a16;
+  --surface: #171329;
+  --surface-2: #1c1731;
+  --surface-3: #221c3a;
+  --surface-hover: #1e1934;
+  --surface-inset: #131022;
+  --text: #ece9f7;
+  --text-soft: #c7c1de;
+  --muted: #9790b3;
+  --faint: #6f6890;
+  --line: #282242;
+  --line-strong: #362e56;
+  --accent: #a78bfa;
+  --sidebar: #0b0816;
+  --sidebar-2: #070510;
+  --sidebar-text: #e4e0f4;
+  --sidebar-muted: #8b84ab;
+  --sidebar-line: rgba(255, 255, 255, 0.08);
+  --sidebar-active: rgba(167, 139, 250, 0.22);
+}
+
+/* ---------- Âmbar (tons quentes de terra) ---------- */
+:root[data-palette="ambar"] {
+  --bg: #f9f4ea;
+  --bg-soft: #f2ebdd;
+  --surface: #fffdfa;
+  --surface-2: #fdf9f2;
+  --surface-3: #f5efe3;
+  --surface-hover: #f7f1e6;
+  --surface-inset: #fbf7ef;
+  --text: #2b1f0e;
+  --text-soft: #4d3f2a;
+  --muted: #7a6c55;
+  --faint: #a3967f;
+  --line: #eee5d4;
+  --line-strong: #ddd1ba;
+  --accent: #ea580c;
+  --sidebar: #2b1d0b;
+  --sidebar-2: #201508;
+  --sidebar-text: #f3e8d5;
+  --sidebar-muted: #b8a488;
+  --sidebar-line: rgba(255, 255, 255, 0.09);
+  --sidebar-active: rgba(251, 146, 60, 0.2);
+}
+
+:root[data-palette="ambar"][data-theme="dark"] {
+  --bg: #151009;
+  --bg-soft: #100c06;
+  --surface: #1e1810;
+  --surface-2: #241d13;
+  --surface-3: #2b2318;
+  --surface-hover: #271f14;
+  --surface-inset: #191309;
+  --text: #f2ead9;
+  --text-soft: #d0c4ac;
+  --muted: #a2957d;
+  --faint: #7a6f5b;
+  --line: #332a1c;
+  --line-strong: #453a28;
+  --accent: #fb923c;
+  --sidebar: #120d06;
+  --sidebar-2: #0c0804;
+  --sidebar-text: #efe4d0;
+  --sidebar-muted: #a3947c;
+  --sidebar-line: rgba(255, 255, 255, 0.08);
+  --sidebar-active: rgba(251, 146, 60, 0.22);
+}
+
+/* ---------- Rosé (vinho e rosa) ---------- */
+:root[data-palette="rosa"] {
+  --bg: #faf2f4;
+  --bg-soft: #f4e9ed;
+  --surface: #fffafb;
+  --surface-2: #fef7f9;
+  --surface-3: #f7eef1;
+  --surface-hover: #f8eff2;
+  --surface-inset: #fdf6f8;
+  --text: #31141f;
+  --text-soft: #55313c;
+  --muted: #83616c;
+  --faint: #a98b94;
+  --line: #f0e2e7;
+  --line-strong: #e0ccd3;
+  --accent: #db2777;
+  --sidebar: #331019;
+  --sidebar-2: #260b13;
+  --sidebar-text: #f6e2e8;
+  --sidebar-muted: #c09aa6;
+  --sidebar-line: rgba(255, 255, 255, 0.09);
+  --sidebar-active: rgba(244, 114, 182, 0.2);
+}
+
+:root[data-palette="rosa"][data-theme="dark"] {
+  --bg: #150c10;
+  --bg-soft: #10080b;
+  --surface: #1f1318;
+  --surface-2: #26171d;
+  --surface-3: #2e1c23;
+  --surface-hover: #29191f;
+  --surface-inset: #180e12;
+  --text: #f6e7ec;
+  --text-soft: #d4bcc4;
+  --muted: #a68c95;
+  --faint: #7c646c;
+  --line: #35222a;
+  --line-strong: #472e38;
+  --accent: #f472b6;
+  --sidebar: #10080b;
+  --sidebar-2: #0a0507;
+  --sidebar-text: #f2e0e6;
+  --sidebar-muted: #9d838c;
+  --sidebar-line: rgba(255, 255, 255, 0.08);
+  --sidebar-active: rgba(244, 114, 182, 0.22);
+}
+
+/* ---------- Grafite (cinza monocromático) ---------- */
+:root[data-palette="grafite"] {
+  --bg: #f2f3f4;
+  --bg-soft: #e9eaec;
+  --surface: #ffffff;
+  --surface-2: #f8f9fa;
+  --surface-3: #eef0f2;
+  --surface-hover: #f1f2f4;
+  --surface-inset: #f6f7f8;
+  --text: #17191c;
+  --text-soft: #3d4247;
+  --muted: #6b7177;
+  --faint: #979da3;
+  --line: #e3e5e8;
+  --line-strong: #d0d3d7;
+  --accent: #475569;
+  --sidebar: #17191c;
+  --sidebar-2: #101215;
+  --sidebar-text: #e3e5e8;
+  --sidebar-muted: #969ba1;
+  --sidebar-line: rgba(255, 255, 255, 0.09);
+  --sidebar-active: rgba(148, 163, 184, 0.2);
+}
+
+:root[data-palette="grafite"][data-theme="dark"] {
+  --bg: #0e1012;
+  --bg-soft: #0a0b0d;
+  --surface: #16181b;
+  --surface-2: #1b1e21;
+  --surface-3: #212427;
+  --surface-hover: #1e2124;
+  --surface-inset: #121417;
+  --text: #e8eaed;
+  --text-soft: #c2c6cb;
+  --muted: #949aa1;
+  --faint: #6d737a;
+  --line: #26292d;
+  --line-strong: #33373c;
+  --accent: #94a3b8;
+  --sidebar: #0a0b0d;
+  --sidebar-2: #060708;
+  --sidebar-text: #e6e8ea;
+  --sidebar-muted: #8d9299;
+  --sidebar-line: rgba(255, 255, 255, 0.08);
+  --sidebar-active: rgba(148, 163, 184, 0.22);
+}

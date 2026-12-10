@@ -125,7 +125,8 @@ function getSessionToken(req) {
 
 function loadUserById(id) {
   return get(
-    `SELECT id, name, email, avatar_color AS avatarColor, session_version AS sessionVersion,
+    `SELECT id, name, email, avatar_color AS avatarColor, theme,
+            session_version AS sessionVersion,
             must_change_password AS mustChangePassword, created_at AS createdAt
      FROM users WHERE id = ?`,
     [id]

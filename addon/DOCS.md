@@ -2,6 +2,10 @@
 
 Controle financeiro completo para a sua casa: múltiplos usuários, despesas pessoais e compartilhadas, cartões e faturas, despesas fixas, orçamentos e relatórios — com dados 100% locais.
 
+## Novidades na 1.2.0
+
+- **Temas completos**: em **Configurações → Aparência** escolha entre **Verde Fluxo** (padrão), **Oceano**, **Lavanda**, **Âmbar**, **Rosé** ou **Grafite**. Cada tema muda fundo, superfícies, barra lateral e cor de destaque — e continua alternando entre **claro e escuro**. O tema é salvo **na sua conta**: você escolhe no PC e vale também no celular. No tema Verde Fluxo o destaque continua vindo da cor do avatar do **Perfil**.
+
 ## Novidades na 1.1.1
 
 - **Painel visível para todos os usuários do Home Assistant**: o item **Controle Financeiro** no menu lateral agora aparece também para quem **não é administrador** do HA (`panel_admin: false`). Cada pessoa continua fazendo login com a **própria conta do sistema** — liberar o painel não dá acesso a nada sem senha.

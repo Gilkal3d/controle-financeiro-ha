@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, getStoredHouseholdId, storeHouseholdId } from '../lib/api';
 import { setAccent } from '../lib/accent';
+import { applyPalette } from '../lib/palette';
 
 const AuthContext = createContext(null);
 
@@ -29,10 +30,14 @@ export function AuthProvider({ children }) {
     return () => { mounted = false; };
   }, [applySession]);
 
-  // A cor do avatar do usuário logado também é a cor do site.
+  // Tema da conta (paleta completa) e cor do avatar do usuário logado.
+  // Em tema completo o destaque é do tema; no Padrão vem da cor do avatar
+  // (a regra está em lib/accent.js e lib/palette.js).
   useEffect(() => {
-    if (user?.avatarColor) setAccent(user.avatarColor);
-  }, [user?.avatarColor]);
+    if (!user) return;
+    applyPalette(user.theme);
+    setAccent(user.avatarColor);
+  }, [user]);
 
   useEffect(() => {
     const onUnauthorized = () => {

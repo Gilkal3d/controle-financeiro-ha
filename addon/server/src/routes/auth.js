@@ -23,6 +23,9 @@ const WINDOW_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 12;
 const MAX_TRACKED_KEYS = 10000;
 
+// Temas (paletas completas) aceitos — espelhe a lista em web/src/lib/palette.js.
+const THEMES = new Set(['padrao', 'oceano', 'lavanda', 'ambar', 'rosa', 'grafite']);
+
 // Hash usado quando o e-mail não existe: mantém o tempo de resposta do login
 // igual ao de uma tentativa com senha errada (evita enumeração por timing).
 const DUMMY_HASH = hashPassword(crypto.randomBytes(16).toString('hex'));
@@ -57,6 +60,7 @@ function publicUser(user) {
     name: user.name,
     email: user.email,
     avatarColor: user.avatarColor || user.avatar_color,
+    theme: user.theme || 'padrao',
     mustChangePassword: Boolean(
       user.mustChangePassword ?? user.must_change_password
     ),
@@ -176,6 +180,16 @@ router.put('/profile', requireAuth, asyncRoute(async (req, res) => {
     [name, email, avatarColor, new Date().toISOString(), req.user.id]
   );
   res.json({ user: { ...req.user, name, email, avatarColor } });
+}));
+
+router.put('/theme', requireAuth, asyncRoute(async (req, res) => {
+  const theme = String(req.body?.theme || '').trim();
+  if (!THEMES.has(theme)) fail(400, 'Tema inválido.');
+  run(
+    'UPDATE users SET theme = ?, updated_at = ? WHERE id = ?',
+    [theme, new Date().toISOString(), req.user.id]
+  );
+  res.json({ user: { ...req.user, theme } });
 }));
 
 router.post('/password', requireAuth, asyncRoute(async (req, res) => {

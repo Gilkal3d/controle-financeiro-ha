@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useUi } from '../context/UiContext';
 import { useApi } from '../hooks/useApi';
+import { useTheme } from '../hooks/useTheme';
 import { api } from '../lib/api';
 import { previewAccent, setAccent } from '../lib/accent';
+import { PALETTES, applyPalette } from '../lib/palette';
 import { brl, cn, formatDate, formatMonth } from '../lib/format';
 import {
   Avatar, Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, IconButton,
@@ -11,7 +13,7 @@ import {
 } from '../components/ui';
 import {
   BadgeCheck, Check, Copy, Database, Download, FileSpreadsheet, Info, KeyRound,
-  Link2, LogOut, Pencil, Plus, RefreshCw, RotateCcw, Server, ShieldCheck, Sparkles, Tags,
+  Link2, LogOut, Palette, Pencil, Plus, RefreshCw, RotateCcw, Server, ShieldCheck, Sparkles, Tags,
   Trash2, User, Users
 } from '../components/icons';
 import { CategoryBadge } from '../components/ui';
@@ -20,6 +22,7 @@ import { CategoryModal } from '../components/CategoryModal';
 
 const TABS = [
   { key: 'profile', label: 'Perfil', icon: User },
+  { key: 'appearance', label: 'Aparência', icon: Palette },
   { key: 'space', label: 'Espaço e membros', icon: Users },
   { key: 'categories', label: 'Categorias', icon: Tags },
   { key: 'integrations', label: 'Home Assistant', icon: Server },
@@ -56,8 +59,10 @@ async function copyText(text) {
 export default function SettingsPage() {
   const { user, refreshSession, activeHousehold, isOwner, logout } = useAuth();
   const { month, toast } = useUi();
+  const { theme: mode, setTheme: setMode } = useTheme();
 
   const [tab, setTab] = useState('profile');
+  const [paletteSaving, setPaletteSaving] = useState(false);
   const [profile, setProfile] = useState({ name: '', email: '', avatarColor: '#1F9D6B' });
   const [profileSaving, setProfileSaving] = useState(false);
   const [password, setPassword] = useState({ currentPassword: '', newPassword: '', confirm: '' });
@@ -151,6 +156,24 @@ export default function SettingsPage() {
       toast(err.message, 'error');
     } finally {
       setProfileSaving(false);
+    }
+  };
+
+  // Tema completo: aplica na hora (prévia) e grava na conta — assim o tema
+  // vale em todos os aparelhos da pessoa. Falha desfaz a prévia.
+  const choosePalette = async (id) => {
+    const applied = applyPalette(id);
+    if (applied === (user?.theme || 'padrao')) return;
+    setPaletteSaving(true);
+    try {
+      await api.put('/auth/theme', { theme: applied });
+      await refreshSession();
+      toast(`Tema ${PALETTES.find((palette) => palette.id === applied)?.name} aplicado.`);
+    } catch (err) {
+      applyPalette(user?.theme || 'padrao');
+      toast(err.message, 'error');
+    } finally {
+      setPaletteSaving(false);
     }
   };
 
@@ -419,6 +442,7 @@ export default function SettingsPage() {
               <h2>{activeTab.label}</h2>
               <p>
                 {tab === 'profile' && 'Seus dados de acesso e como você aparece para o espaço.'}
+                {tab === 'appearance' && 'Modo claro ou escuro e tema completo do sistema.'}
                 {tab === 'space' && 'O espaço financeiro compartilhado, convites e membros.'}
                 {tab === 'categories' && 'Organize despesas e ganhos com categorias personalizadas.'}
                 {tab === 'integrations' && 'Conecte o Fluxo ao Home Assistant com tokens de API.'}
@@ -442,7 +466,7 @@ export default function SettingsPage() {
                   </div>
                   <Field
                     label="Cor do avatar e do site"
-                    hint="Essa cor também será aplicada ao site: botões, destaques, navegação e gráficos passam a combinar com seu avatar."
+                    hint="No tema Verde Fluxo (Aparência), essa cor também será aplicada ao site: botões, destaques, navegação e gráficos passam a combinar com seu avatar. Nos demais temas o destaque vem do próprio tema."
                   >
                     <div className="color-picker">
                       {AVATAR_COLORS.map((color) => (
@@ -513,6 +537,60 @@ export default function SettingsPage() {
                     {codesCount > 0 ? 'Regenerar códigos' : 'Gerar códigos'}
                   </Button>
                 </form>
+              </Card>
+            </div>
+          )}
+
+          {tab === 'appearance' && (
+            <div className="stack">
+              <Card>
+                <CardHeader title="Modo claro ou escuro" subtitle="Vale para este dispositivo" />
+                <Segmented
+                  fullWidth
+                  options={[
+                    { value: 'light', label: 'Claro' },
+                    { value: 'dark', label: 'Escuro' }
+                  ]}
+                  value={mode}
+                  onChange={setMode}
+                />
+              </Card>
+
+              <Card>
+                <CardHeader
+                  title="Tema do sistema"
+                  subtitle="Salvo na sua conta: acompanha você em qualquer aparelho"
+                />
+                <div className="theme-grid">
+                  {PALETTES.map((palette) => (
+                    <button
+                      key={palette.id}
+                      type="button"
+                      className={cn('theme-card', (user?.theme || 'padrao') === palette.id && 'is-active')}
+                      onClick={() => choosePalette(palette.id)}
+                      disabled={paletteSaving}
+                      aria-pressed={(user?.theme || 'padrao') === palette.id}
+                    >
+                      <span className="theme-preview" style={{ background: palette.preview.bg }}>
+                        <span className="theme-preview-sidebar" style={{ background: palette.preview.sidebar }} />
+                        <span className="theme-preview-body">
+                          <span className="theme-preview-surface" style={{ background: palette.preview.surface }} />
+                        </span>
+                        <span className="theme-preview-accent" style={{ background: palette.preview.accent }} />
+                      </span>
+                      <span className="theme-card-name">{palette.name}</span>
+                      <span className="theme-card-hint">{palette.hint}</span>
+                      {(user?.theme || 'padrao') === palette.id && (
+                        <span className="theme-card-check"><Check size={12} /></span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+                <p className="small-text muted theme-note">
+                  O tema muda fundo, superfícies, barra lateral e cor de destaque — e continua alternando
+                  entre claro e escuro. No tema <strong>Verde Fluxo</strong> o destaque vem da cor do avatar
+                  (seção <strong>Perfil</strong>); nos demais temas é o próprio tema que define o destaque.
+                </p>
               </Card>
             </div>
           )}

@@ -14,7 +14,7 @@ import {
   Layers, ListFilter, SlidersHorizontal, Info, Loader2, RefreshCw, WalletCards,
   BadgeCheck, ShieldCheck, Globe, Server, KeyRound, Database, FileSpreadsheet,
   CircleHelp, PanelLeftClose, PanelLeftOpen, ArrowRight, MoveRight, Equal,
-  Split, UsersRound, ReceiptText, Flame, Gauge, Printer
+  Split, UsersRound, ReceiptText, Flame, Gauge, Printer, Palette
 } from 'lucide-react';
 
 const ICONS = {
@@ -103,5 +103,5 @@ export {
   LayoutDashboard, ChartColumnIncreasing, ArrowLeftRight, HandCoins, Users,
   User, Sparkles, Target, Tags, ChartPie, CalendarClock, CreditCard, Wallet,
   TrendingUp, Shield, Repeat, Flame, Gauge, Landmark, PiggyBank, Receipt,
-  RotateCcw, Printer
+  RotateCcw, Printer, Palette
 };

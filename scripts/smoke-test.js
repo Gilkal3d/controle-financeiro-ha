@@ -294,6 +294,16 @@ function assert(cond, msg) {
   }, { Cookie: u1.cookieHeader() });
   assert(badProfile.status === 400, `cor de perfil inválida rejeitada (recebeu ${badProfile.status})`);
 
+  // 5b) Tema (paleta completa) da conta: validação e persistência
+  const badTheme = await rawReq('PUT', '/api/auth/theme', { theme: 'invasao<script>' }, { Cookie: u1.cookieHeader() });
+  assert(badTheme.status === 400, `tema inválido rejeitado (recebeu ${badTheme.status})`);
+  const savedTheme = await u1.req('PUT', '/api/auth/theme', { theme: 'oceano' });
+  assert(savedTheme.user?.theme === 'oceano', `tema salvo na conta (${savedTheme.user?.theme})`);
+  const meTheme = await u1.req('GET', '/api/auth/me');
+  assert(meTheme.user?.theme === 'oceano', 'tema volta no /auth/me (vale em outro aparelho)');
+  const backTheme = await u1.req('PUT', '/api/auth/theme', { theme: 'padrao' });
+  assert(backTheme.user?.theme === 'padrao', 'volta ao tema padrão');
+
   // 6) Conta compartilhada: titularidade e restauração
   const acc2 = await u1.req('POST', '/api/accounts', {
     name: 'Conta de Teste',

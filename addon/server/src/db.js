@@ -29,6 +29,7 @@ db.exec(`
     email TEXT NOT NULL UNIQUE COLLATE NOCASE,
     password_hash TEXT NOT NULL,
     avatar_color TEXT NOT NULL DEFAULT '#1F9D6B',
+    theme TEXT NOT NULL DEFAULT 'padrao',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -224,6 +225,10 @@ if (!recurrenceColumns.some((column) => column.name === 'share_values')) {
 const settlementColumns = db.prepare('PRAGMA table_info(settlements)').all();
 if (!settlementColumns.some((column) => column.name === 'transaction_id')) {
   db.exec('ALTER TABLE settlements ADD COLUMN transaction_id TEXT REFERENCES transactions(id) ON DELETE CASCADE');
+}
+// Migração v6: tema (paleta completa) escolhido pelo usuário na conta.
+if (!userColumns.some((column) => column.name === 'theme')) {
+  db.exec("ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'padrao'");
 }
 
 const version = db.prepare('PRAGMA user_version').get().user_version;
