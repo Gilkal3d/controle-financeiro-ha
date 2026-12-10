@@ -2,6 +2,10 @@
 
 Controle financeiro completo para a sua casa: múltiplos usuários, despesas pessoais e compartilhadas, cartões e faturas, despesas fixas, orçamentos e relatórios — com dados 100% locais.
 
+## Novidades na 1.3.1
+
+- **Configurações no celular**: as abas do menu (Perfil, Aparência, Espaço e membros, Categorias, Home Assistant, **Dados** e Sair) agora quebram em várias linhas e ficam **todas visíveis** em telas pequenas — antes cada aba ocupava a largura inteira e era preciso arrastar para chegar em "Dados".
+
 ## Novidades na 1.3.0
 
 - **Acertos, só o que é seu**: em **Acertos → Despesas compartilhadas do mês** a lista agora mostra somente as despesas **divididas** em que **você tem parte a pagar** — lançamentos "sem divisão" e divisões em que a sua parte é R$ 0,00 não aparecem mais nessa tela (as demais páginas continuam completas).

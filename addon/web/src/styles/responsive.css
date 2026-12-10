@@ -83,13 +83,15 @@
   .settings-nav {
     position: static;
     flex-direction: row;
-    overflow-x: auto;
+    /* Abas em tamanho real e quebrando em várias linhas: todas ficam visíveis
+       em telas pequenas, sem scroll horizontal escondido (antes cada aba tinha
+       width: 100% e "Dados"/"Sair" ficavam a várias telas de distância). */
+    flex-wrap: wrap;
+    overflow-x: visible;
     padding: 5px;
     gap: 3px;
-    scrollbar-width: none;
   }
-  .settings-nav::-webkit-scrollbar { display: none; }
-  .settings-nav-item { flex: 0 0 auto; padding: 8px 10px; white-space: nowrap; }
+  .settings-nav-item { flex: 0 0 auto; width: auto; padding: 8px 10px; white-space: nowrap; }
   .settings-nav-item.is-danger { margin-top: 0; border-top: 0; border-radius: 8px; padding-top: 8px; }
 
   .filter-top { flex-direction: column; align-items: stretch; }
