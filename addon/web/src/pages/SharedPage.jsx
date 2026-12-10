@@ -23,13 +23,23 @@ export default function SharedPage() {
   const [deleteLoading, setDeleteLoading] = useState(false);
 
   const { data, loading, error, reload } = useApi(`/settlements?month=${month}`);
-  const { data: sharedTxData, reload: reloadSharedTx } = useApi(`/transactions?month=${month}&shared=1&limit=10`);
+  // Busca mais lançamentos que o antigo limite de 10: o filtro abaixo pode
+  // esconder linhas, e ainda assim queremos mostrar até 10 divisões de verdade.
+  const { data: sharedTxData, reload: reloadSharedTx } = useApi(`/transactions?month=${month}&shared=1&limit=100`);
 
   const balances = data?.balances || [];
   const summary = data?.summary || {};
   const members = data?.members || [];
   const history = data?.history || [];
-  const sharedTransactions = sharedTxData?.transactions || [];
+  // Somente nesta tela: lista só as despesas que estão divididas (mais de uma
+  // pessoa com valor) E em que a sua parte tem valor (> 0). Lançamentos "sem
+  // divisão" e divisões em que você fica com R$ 0,00 ficam de fora.
+  const sharedTransactions = (sharedTxData?.transactions || []).filter((tx) => {
+    const shares = tx.shares || [];
+    const divided = shares.filter((share) => Number(share.amount) > 0).length > 1;
+    const myShare = shares.find((share) => share.userId === user?.id)?.amount;
+    return divided && Number(myShare) > 0;
+  });
 
   const refresh = () => {
     window.dispatchEvent(new CustomEvent('cf:refresh'));
@@ -149,15 +159,15 @@ export default function SharedPage() {
         <Card>
           <CardHeader
             title="Despesas compartilhadas do mês"
-            subtitle="Lançamentos em que mais de uma pessoa participa"
+            subtitle="Só despesas divididas em que você tem parte a pagar"
             action={<Button size="sm" variant="ghost" onClick={() => openTransaction()}>Adicionar</Button>}
           />
           <TxList
             transactions={sharedTransactions}
             userId={user?.id}
             onSelect={(tx) => openTransaction(tx)}
-            emptyTitle="Nenhuma despesa compartilhada"
-            emptyDescription="Ao criar um lançamento, ative a opção de compartilhar e escolha as pessoas."
+            emptyTitle="Nenhuma despesa dividida com a sua parte"
+            emptyDescription="Quando você participar da divisão de um lançamento do mês, ele aparece aqui."
           />
         </Card>
 

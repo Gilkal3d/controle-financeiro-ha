@@ -2,6 +2,10 @@
 
 Controle financeiro completo para a sua casa: múltiplos usuários, despesas pessoais e compartilhadas, cartões e faturas, despesas fixas, orçamentos e relatórios — com dados 100% locais.
 
+## Novidades na 1.3.0
+
+- **Acertos, só o que é seu**: em **Acertos → Despesas compartilhadas do mês** a lista agora mostra somente as despesas **divididas** em que **você tem parte a pagar** — lançamentos "sem divisão" e divisões em que a sua parte é R$ 0,00 não aparecem mais nessa tela (as demais páginas continuam completas).
+
 ## Novidades na 1.2.0
 
 - **Temas completos**: em **Configurações → Aparência** escolha entre **Verde Fluxo** (padrão), **Oceano**, **Lavanda**, **Âmbar**, **Rosé** ou **Grafite**. Cada tema muda fundo, superfícies, barra lateral e cor de destaque — e continua alternando entre **claro e escuro**. O tema é salvo **na sua conta**: você escolhe no PC e vale também no celular. No tema Verde Fluxo o destaque continua vindo da cor do avatar do **Perfil**.
